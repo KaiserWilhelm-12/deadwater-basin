@@ -1,6 +1,6 @@
 import { Container, Graphics } from 'pixi.js';
 import { Animator } from './anim/driver';
-import { zombieLook } from './anim/look';
+import { zombieLook, isCrawler } from './anim/look';
 import { Figure, makeFigure } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
@@ -65,7 +65,7 @@ export class EntityLayer {
       if (e.hp !== z.hp) { // redraw the bar only on change
         e.hp = z.hp; e.bar.clear();
         if (z.hp < TUNING.zombieHp) {
-          const top = -78 * zombieLook(z.id).height;
+          const top = isCrawler(z.id) ? -44 : -96 * zombieLook(z.id).height; // head height above the feet anchor in the 112x128 cells
           e.bar.rect(-10, top, 20, 3).fill(0x331111);
           e.bar.rect(-10, top, Math.max(0, 20 * (z.hp / TUNING.zombieHp)), 3).fill(0xd04a3a);
         }

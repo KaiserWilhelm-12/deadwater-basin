@@ -24,7 +24,7 @@ export const TUNING = {
   hungerSecs: 540, thirstSecs: 360, starveDps: 1.2,
   eat: { canned: 35, water: 40, bandage: 35 },
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
-  speedWander: 0.9, speedInvestigate: 1.8, speedChase: 2.9,
+  speedWander: 0.9, speedInvestigate: 1.8, speedChase: 2.9, crawlerSpeedMul: 0.4,
   sightDay: 8, sightNight: 5, quietNoise: 1.5, sneakNoise: 2.5, walkNoise: 5, runNoise: 10, windup: 0.35,
   zombieStart: 26, zombieCap: 34, respawnSecs: 15, dayLength: 240,
 };

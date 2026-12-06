@@ -1,3 +1,4 @@
+import { isCrawler } from '../anim/look';
 import { TUNING } from './items';
 import { GameMap, isBlocked, moveWithCollision } from './map';
 import { findPath, losClear, walkClear } from './path';
@@ -46,7 +47,8 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   z.timer -= dt;
   if (z.mode !== 'idle' && z.timer <= 0) { z.mode = 'idle'; z.timer = randRange(s, 2, 5); z.path = []; }
 
-  const speed = z.mode === 'chase' ? TUNING.speedChase : z.mode === 'investigate' || z.mode === 'search' ? TUNING.speedInvestigate : TUNING.speedWander;
+  const base = z.mode === 'chase' ? TUNING.speedChase : z.mode === 'investigate' || z.mode === 'search' ? TUNING.speedInvestigate : TUNING.speedWander;
+  const speed = isCrawler(z.id) ? base * TUNING.crawlerSpeedMul : base;
   if (z.mode === 'idle') {
     if (z.timer <= 0) { // pick a nearby wander point
       z.timer = randRange(s, 3, 7);

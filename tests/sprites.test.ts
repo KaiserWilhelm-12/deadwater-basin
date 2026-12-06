@@ -38,3 +38,12 @@ describe('sprite frame selection', () => {
     });
   });
 });
+
+import { isCrawler, zombieLook, CRAWLER_SHARE } from '../src/anim/look';
+describe('crawlers', () => {
+  it('are a stable minority matching their look', () => {
+    let n = 0;
+    for (let id = 0; id < 2000; id++) { expect(isCrawler(id)).toBe(zombieLook(id).name === 'Crawler'); if (isCrawler(id)) n++; }
+    expect(n / 2000).toBeGreaterThan(CRAWLER_SHARE * 0.6); expect(n / 2000).toBeLessThan(CRAWLER_SHARE * 1.4);
+  });
+});
