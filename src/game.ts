@@ -9,7 +9,7 @@ import { darkness, dayNumber, equip, step, useItem } from './sim/step';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
-import { makeFigure, loadCharAtlases } from './anim/sprites';
+import { makeFigure, loadCharAtlases, atlasId, INFECTED_ATLASES } from './anim/sprites';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
 import { buildProps } from './props';
@@ -39,7 +39,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
   const map = generateMap();
   const tex: GroundTex = {};
-  await loadCharAtlases(['marlow', 'ines', 'fisherman']);
+  await loadCharAtlases(INFECTED_ATLASES);
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
     try { const t = await Assets.load(`/tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
   }));
@@ -62,11 +62,13 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
+  const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
+  await loadCharAtlases([atlasId(lookOf())]);
   const pAnim = new Animator('player');
   let pPuppet = makeFigure(SURVIVORS[s.player.look] ?? SURVIVORS[0]);
   objects.addChild(pPuppet.container);
-  const setLook = () => { // new game may pick a different survivor
-    pPuppet.destroy(); pPuppet = makeFigure(SURVIVORS[s.player.look] ?? SURVIVORS[0]); objects.addChild(pPuppet.container); pAnim.reset();
+  const setLook = () => { // new game may pick a different survivor; its atlas loads on demand
+    void loadCharAtlases([atlasId(lookOf())]).then(() => { pPuppet.destroy(); pPuppet = makeFigure(lookOf()); objects.addChild(pPuppet.container); pAnim.reset(); });
   };
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);

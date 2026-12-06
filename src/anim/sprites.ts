@@ -12,43 +12,71 @@ export const CLIP_FRAMES = 8;
 const OCT_DIR = ['E', 'SE', 'S', 'SE', 'E', 'NE', 'N', 'NE'];
 const OCT_MIRROR = [false, false, false, true, true, true, false, false];
 
-export function frameName(clip: 'idle' | 'walk', oct: number, i: number): { name: string; mirror: boolean } {
+export type Clip = 'idle' | 'walk' | 'swing' | 'aim' | 'fire' | 'hit' | 'death' | 'lunge';
+export function frameName(clip: Clip, oct: number, i: number): { name: string; mirror: boolean } {
   return { name: `${clip}_${OCT_DIR[oct]}_${String(i).padStart(2, '0')}`, mirror: OCT_MIRROR[oct] };
 }
 /** Gait phase (radians) -> walk frame index. */
 export const walkFrame = (phase: number): number => Math.floor((((phase / (2 * Math.PI)) % 1) + 1) % 1 * CLIP_FRAMES) % CLIP_FRAMES;
 
-const sheets = new Map<string, Spritesheet>();
+const atFrac = (u: number, n: number) => Math.max(0, Math.min(n - 1, Math.floor(u * n)));
+/** Which clip and frame a pose shows. `len(clip)` is the frame count the atlas holds for it (0 = absent, so the next best clip is used). */
+export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip; i: number } {
+  const moving = p.amp > 0.15;
+  if (p.death > 0 && len('death')) return { clip: 'death', i: atFrac(p.death, len('death')) };
+  if (p.swing >= 0 && len('swing')) return { clip: 'swing', i: atFrac(p.swing, len('swing')) };
+  if (p.lunge >= 0 && len('lunge')) return { clip: 'lunge', i: atFrac(p.lunge, len('lunge')) };
+  if (p.flinch > 0.25 && len('hit')) return { clip: 'hit', i: 0 };
+  if (p.weapon === 'pistol' && !moving) { const c = p.recoil > 0.3 ? 'fire' : 'aim'; if (len(c)) return { clip: c, i: 0 }; }
+  if (moving && len('walk')) return { clip: 'walk', i: walkFrame(p.phase) % len('walk') };
+  return { clip: 'idle', i: Math.floor(p.t * 3) % Math.max(1, len('idle')) };
+}
+
+interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
+const atlases = new Map<string, Atlas>();
+const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', 'lunge'];
 export async function loadCharAtlases(ids: string[]): Promise<void> {
-  await Promise.all(ids.map(async (id) => {
+  await Promise.all(ids.filter((id) => !atlases.has(id)).map(async (id) => {
     try {
       const tex = await Assets.load<Texture>(`/chars/${id}.png`);
       const data = await (await fetch(`/chars/${id}.json`)).json();
-      const sheet = new Spritesheet(tex, data); await sheet.parse(); sheets.set(id, sheet);
+      const sheet = new Spritesheet(tex, data); await sheet.parse();
+      const len = new Map<Clip, number>();
+      for (const c of CLIPS) { let n = 0; while (sheet.textures[`${c}_S_${String(n).padStart(2, '0')}`]) n++; len.set(c, n); }
+      atlases.set(id, { sheet, len });
     } catch { /* atlas missing: the puppet is used instead */ }
   }));
 }
-const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
+export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
+/** The infected archetypes, loaded up front; survivors load on demand. */
+export const INFECTED_ATLASES = ['fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler'];
+
+const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }; // lying bodies are rendered higher in the cell
+const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];
+const BASE = 1.15;
 
 export class SpriteFigure implements Figure {
   readonly container = new Container();
   private sprite: Sprite;
-  constructor(private sheet: Spritesheet) {
+  constructor(private atlas: Atlas, private look: Look, private id: string) {
     const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
-    this.sprite = new Sprite(sheet.textures['idle_S_00']); this.sprite.anchor.set(48 / 96, 76 / 96);
-    this.sprite.scale.set(1.15); this.container.addChild(shadow, this.sprite);
+    this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
+    this.sprite.scale.set(BASE); this.container.addChild(shadow, this.sprite);
+    this.sprite.tint = DECAY_TINT[look.decay];
   }
   update(p: PoseParams, fx: number, fy: number) {
-    const o = octant(fx, fy), moving = p.amp > 0.15 && p.death === 0;
-    const { name, mirror } = frameName(moving ? 'walk' : 'idle', o, moving ? walkFrame(p.phase) : Math.floor(p.t * 3) % CLIP_FRAMES);
-    this.sprite.texture = this.sheet.textures[name] ?? this.sheet.textures['idle_S_00'];
-    this.sprite.scale.x = mirror ? -1.15 : 1.15;
-    this.sprite.rotation = p.death * (Math.PI / 2) * (mirror ? -1 : 1); // slice: no death clip yet, topple the idle frame
+    const { clip, i } = pickClip(p, (c) => this.atlas.len.get(c) ?? 0);
+    const { name, mirror } = frameName(clip, octant(fx, fy), i);
+    this.sprite.texture = this.atlas.sheet.textures[name] ?? this.atlas.sheet.textures['idle_S_00'];
+    const low = clip === 'death' || this.id === 'crawler'; this.sprite.anchor.set(low ? ANCHOR_LOW.x : ANCHOR.x, low ? ANCHOR_LOW.y : ANCHOR.y);
+    // infected vary in build; survivors keep the proportions they were modelled with
+    const sy = p.kind === 'zombie' ? BASE * this.look.height : BASE, sx = p.kind === 'zombie' ? BASE * Math.sqrt(this.look.girth) : BASE;
+    this.sprite.scale.set(mirror ? -sx : sx, sy);
   }
   destroy() { this.container.destroy({ children: true }); }
 }
 
 export function makeFigure(look: Look): Figure {
-  const s = sheets.get(atlasId(look));
-  return s ? new SpriteFigure(s) : new Puppet(look);
+  const id = atlasId(look), a = atlases.get(id);
+  return a ? new SpriteFigure(a, look, id) : new Puppet(look);
 }

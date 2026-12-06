@@ -16,3 +16,7 @@ Downloaded from https://static.makehumancommunity.org/assets/assetpacks.html (fi
 
 CC-BY packs (shirts02, pants02, hair02, ...) were deliberately not used. The raw packs live in `assets/packs/` (gitignored).
 Only the pre-rendered sprite atlases in `public/chars/` ship with the game. Character designs, names and outfits are original to Deadwater Basin.
+
+
+## Cast
+All 11 characters (marlow, ines, tobias, wren, fisherman, logger, cannery, clinic, dock, townsperson, crawler) are built from the CC0 MakeHuman/MPFB packs listed above only, restyled and rendered to sprite atlases with `blender/`. No CC-BY assets.

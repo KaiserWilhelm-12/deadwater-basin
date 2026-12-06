@@ -30,10 +30,13 @@ const ARCH: Archetype[] = [
   { name: 'Dock hand', skin: 0x969e8c, hair: 0x2a2a2a, shirt: 0xd2762a, shirt2: 0xcfd6d8, pants: 0x30363c, shoes: 0x1e1e1e, outfit: 'vest', headgear: 'hardhat', hatColor: 0xd9b52a, beard: false, mask: false },
   { name: 'Townsperson', skin: 0xa0a896, hair: 0x5a4a3a, shirt: 0x5a6670, shirt2: 0x5a6670, pants: 0x3a3f4a, shoes: 0x2a2a2a, outfit: 'coat', headgear: 'hood', hatColor: 0x4a5a66, beard: false, mask: false },
 ];
+/** One in ten infected drags itself along the ground. Appearance only for now: the sim still moves it like the rest. */
+const CRAWLER: Archetype = { name: 'Crawler', skin: 0x8f9c86, hair: 0x4a4038, shirt: 0x6b5a48, shirt2: 0x6b5a48, pants: 0x3a3f4a, shoes: 0x2a2a2a, outfit: 'plain', headgear: 'none', hatColor: 0, beard: false, mask: false };
+export const CRAWLER_SHARE = 0.1;
 
 /** Deterministic look for an infected id (stable across saves). Size and decay vary within each archetype. */
 export function zombieLook(id: number): Look {
-  const a = ARCH[id % ARCH.length];
+  const a = hash2(id, 11) < CRAWLER_SHARE ? CRAWLER : ARCH[id % ARCH.length];
   const body = hash2(id, 3);
   const decay = (Math.floor(hash2(id, 5) * 3) as 0 | 1 | 2);
   const kind = body < 0.25 ? { height: 1.13, girth: 0.82 } : body < 0.5 ? { height: 0.98, girth: 1.3 } : { height: 1.0 + (hash2(id, 8) - 0.5) * 0.1, girth: 1.0 };

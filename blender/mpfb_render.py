@@ -69,7 +69,8 @@ def restyle():
         o.data.materials.clear(); o.data.materials.append(toon_mat(sub, col, face=face if sub == 'body' else None, zr=zr, blood=(0.9 if decay and sub != SPEC['hair'] else 0.0) * (0.6 + 0.4 * decay)))
         o.data.update()
 restyle()
-zombie = name in ('fisherman',) or name.startswith('z_')
+CRAWL_HEAD = 0.9
+zombie = SPEC['kind'] == 'zombie'; CRAWL = SPEC.get('crawl', False)
 bones = list(rig.data.bones); Rr = {b.name: b.matrix_local.to_3x3() for b in bones}; par = {b.name: (b.parent.name if b.parent else None) for b in bones}
 DOWN = Vector((0, 0, -1)); H = {}
 def hang(bn):  # rotation taking the bone's rest direction to straight down
@@ -107,9 +108,11 @@ def pose_params(p):
     if p['recoil'] > 0: armR += p['recoil'] * 0.4; armL += p['recoil'] * 0.4; lean -= p['recoil'] * 0.1
     if p['flinch'] > 0: armL += 0.8 * p['flinch']; armR += 0.8 * p['flinch']
     if z and p.get('limp'): armR = 0.1; bR = 0.2
+    if CRAWL:   # prone drag: arms reach up (forward once the rig tilts), legs trail, head lifted
+        armL, armR, bL, bR = 2.6 - 0.45 * s * amp, 2.6 + 0.45 * s * amp, 0.25, 0.25; legL, legR = 0.12 * s * amp, -0.12 * s * amp; bendL = bendR = 0.1; lean = 0.0; hipz = LT + LS - 0.02
     death = p['death']
     if death > 0: armL = lerp(armL, 0.05, death); armR = lerp(armR, 0.05, death); lean = lerp(lean, 0, death)
-    return dict(hipz=hipz, lean=lean, legL=legL, legR=legR, bendL=bendL, bendR=bendR, armL=armL, armR=armR, bL=bL, bR=bR, head=-lean * 0.25 - p['flinch'] * 0.3)
+    return dict(hipz=hipz, lean=lean, legL=legL, legR=legR, bendL=bendL, bendR=bendR, armL=armL, armR=armR, bL=bL, bR=bR, head=(CRAWL_HEAD if CRAWL else -lean * 0.25 - p['flinch'] * 0.3))
 
 def targets(q):
     """World rotation target per driven bone (armature space; forward is -Y so my-frame X angle a -> Rx(-a))."""
@@ -131,23 +134,56 @@ def apply(p, facing_game_rad, death=0.0):
         pb = rig.pose.bones[n]; pb.rotation_mode = 'QUATERNION'
         P = (Rr[n].inverted() @ Rr[par[n]] @ O[par[n]].inverted() @ O[n]) if par[n] else (Rr[n].inverted() @ O[n])
         pb.rotation_quaternion = P.to_quaternion(); pb.location = (0, 0, 0); k = CHUNK.get(n, 1.0); pb.scale = (k, k, k)
-    rig.location = (0, 0, q['hipz'] - (LT + LS))
-    rig.rotation_euler = (death * math.pi / 2 * 0.99, 0, math.pi / 2 - facing_game_rad)
+    tilt = (1.25 + death * 0.3) if CRAWL else -death * math.pi / 2 * 0.99   # death: fall on the back; crawler: prone, face down, then flat
+    rig.rotation_euler = (tilt, 0, math.pi / 2 - facing_game_rad)   # rotate about the pelvis so a lying body stays centred on its tile
+    hip = q['hipz'] * math.cos(tilt) + 0.14 * abs(math.sin(tilt)); R = rig.rotation_euler.to_matrix()
+    rig.location = Vector((0, 0, hip)) - R @ Vector((0, 0, LT + LS))
     bpy.context.view_layer.update()
 
 DIRS = {'S': 45, 'SE': 0, 'E': -45, 'NE': -90, 'N': -135}
 base = dict(kind='zombie' if zombie else 'human', phase=0, amp=0, crouch=0, lean=0, aim=0, swing=-1, recoil=0, flinch=0, lunge=-1, death=0, limp=False, weapon='none', t=0)
 def render(path): sc.render.filepath = path; bpy.ops.render.render(write_still=True)
+wood = toon_mat('bat', 0x8a6a40); steel = toon_mat('gun', 0x2c2e30)
+def make_weapon(kind):
+    bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.05, radius2=0.03, depth=0.8) if kind == 'bat' else bpy.ops.mesh.primitive_cube_add(size=1)
+    o = bpy.context.object; o.name = 'W_' + kind
+    if kind == 'pistol': o.scale = (0.05, 0.22, 0.08)
+    o.data.materials.append(wood if kind == 'bat' else steel); return o
+WEAP = {}
+def hold(kind):
+    """Place the weapon in the right hand, along the forearm direction (not rigged: baked into the swing/aim frames only)."""
+    for k, o in WEAP.items(): o.hide_render = (k != kind)
+    if kind is None: return
+    if kind not in WEAP: WEAP[kind] = make_weapon(kind)
+    for k, o in WEAP.items(): o.hide_render = (k != kind)
+    fa = rig.pose.bones['lowerarm_r']; hd = rig.pose.bones['hand_r']; W = rig.matrix_world
+    d = (W.to_3x3() @ (fa.tail - fa.head)).normalized(); pos = W @ hd.head; o = WEAP[kind]
+    if kind == 'bat': o.location = pos + d * 0.28; o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
+    else: o.location = pos + d * 0.1; o.rotation_euler = d.to_track_quat('Y', 'Z').to_euler()
+ease2 = lambda u: u * u * (3 - 2 * u)
+def clips():
+    C = {'idle': (4 if CRAWL else 8, lambda i, k: dict(base, t=i / k * 2 * math.pi / 3), None),
+         'walk': (8, lambda i, k: dict(base, phase=i / k * 2 * math.pi, amp=(1.0 if CRAWL else 0.7 if zombie else 1.0), t=i), None),
+         'hit': (1, lambda i, k: dict(base, flinch=1.0, t=0), None),
+         'death': (4 if CRAWL else 6, lambda i, k: dict(base, death=ease2(i / (k - 1)), amp=0, t=0), None)}
+    if not zombie:
+        C['swing'] = (6, lambda i, k: dict(base, swing=i / (k - 0.4), weapon='bat'), 'bat')
+        C['aim'] = (1, lambda i, k: dict(base, weapon='pistol'), 'pistol')
+        C['fire'] = (1, lambda i, k: dict(base, weapon='pistol', recoil=1.0), 'pistol')
+    elif not CRAWL: C['lunge'] = (5, lambda i, k: dict(base, lunge=i / (k - 0.3), amp=0.7), None)
+    return C
 if mode == 'test':
     for d in ('S', 'E', 'N'):
-        apply(dict(base, phase=1.0, amp=1.0, aim=0, weapon='pistol'), math.radians(DIRS[d])); render(os.path.join(out, 'test_%s.png' % d))
+        for nm, pp in (('walk', dict(base, phase=1.0, amp=1.0)), ('death', dict(base, death=1.0))):
+            apply(pp, math.radians(DIRS[d]), pp['death']); render(os.path.join(out, 'test_%s_%s.png' % (nm, d)))
     open(os.path.join(out, 'done.txt'), 'w').write('test'); sys.exit(0)
 import time; t0 = time.time(); n = 0
-CLIPS = {'idle': (8, lambda i, k: dict(base, t=i / k * 2 * math.pi / 3)), 'walk': (8, lambda i, k: dict(base, phase=i / k * 2 * math.pi, amp=0.7 if zombie else 1.0, t=i))}
-for clip, (cnt, fn) in CLIPS.items():
+LOW_Y = 74   # lying bodies are anchored higher in the cell so they keep room below; the game applies the same anchor to these clips
+for clip, (cnt, fn, wp) in clips().items():
+    sc.camera.data.shift_y = ((LOW_Y if (clip == 'death' or CRAWL) else dw_cam.ANCHOR[1]) * dw_cam.SS - dw_cam.H / 2) / dw_cam.M
     for d, ang in DIRS.items():
         for i in range(cnt):
             path = os.path.join(out, '%s_%s_%02d.png' % (clip, d, i))
             if os.path.exists(path): continue
-            apply(fn(i, cnt), math.radians(ang)); render(path); n += 1
+            pp = fn(i, cnt); apply(pp, math.radians(ang), pp['death']); hold(wp); render(path); n += 1
 open(os.path.join(out, 'done.txt'), 'w').write('%d frames in %.1fs' % (n, time.time() - t0))

@@ -22,6 +22,9 @@ def face(name):
         d.line((cx - rx - 2, by + 2 * s * 0, cx + rx + 3, by - 2), fill=hair, width=5)
     d.polygon([(X(-0.012), Y(0.655)), (X(0.012), Y(0.655)), (X(0.02), Y(0.628)), (X(-0.02), Y(0.628))], fill=rgb(sk, 0.82))   # nose
     d.line((X(-0.025), Y(0.608), X(0.025), Y(0.608)), fill=rgb(sk, 0.4) if decay == 0 else (60, 30, 28), width=3)             # mouth
+    if L.get('mask'):   # surgical mask over nose/mouth
+        d.polygon([(X(-0.075), Y(0.648)), (X(0.075), Y(0.648)), (X(0.07), Y(0.575)), (X(0.0), Y(0.552)), (X(-0.07), Y(0.575))], fill=(150, 198, 206))
+        d.line((X(-0.07), Y(0.62), X(0.07), Y(0.62)), fill=(110, 160, 170), width=2)
     if L.get('stubble'):
         b = Image.new('L', (W, H), 0); bd = ImageDraw.Draw(b); bd.polygon([(X(-0.08), Y(0.66)), (X(0.08), Y(0.66)), (X(0.07), Y(0.55)), (X(-0.07), Y(0.55))], fill=150)
         b = b.filter(ImageFilter.GaussianBlur(7)); im = Image.composite(Image.new('RGB', (W, H), rgb(L.get('hair_col') or 0x3a3a3a, 0.9)), im, b)
