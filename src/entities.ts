@@ -6,6 +6,7 @@ import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
 import { Building, insideBuilding } from './sim/map';
 import { GameState } from './sim/state';
+import type { Interp } from './interp';
 
 type Roof = { b: Building; g: Graphics };
 interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
@@ -30,7 +31,7 @@ export class EntityLayer {
     this.zs.clear(); this.corpses = []; this.cs.clear();
   }
 
-  sync(s: GameState, roofs: Roof[], dt: number, near: number | null) {
+  sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
     // things under an opaque roof are hidden (free fog of war)
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
     const cLive = new Set(s.containers.map((c) => c.id));
@@ -70,20 +71,20 @@ export class EntityLayer {
           e.bar.rect(-10, top, Math.max(0, 20 * (z.hp / TUNING.zombieHp)), 3).fill(0xd04a3a);
         }
       }
-      const sp = worldToScreen(z.x, z.y);
-      e.puppet.container.position.set(sp.x, sp.y); e.puppet.container.zIndex = z.x + z.y;
+      const rp = ip.at(`z${z.id}`, z), sp = worldToScreen(rp.x, rp.y), rx = rp.x, ry = rp.y;
+      e.puppet.container.position.set(sp.x, sp.y); e.puppet.container.zIndex = rx + ry;
       const vis = !hidden(z.x, z.y);
       e.puppet.container.visible = vis;
       // an infected standing in front of the player (draws over them) turns translucent so the player stays readable in a crowd
       e.puppet.container.alpha = z.x + z.y > s.player.x + s.player.y && Math.hypot(z.x - s.player.x, z.y - s.player.y) < 1.4 ? 0.62 : 1;
       if (vis && Math.hypot(z.x - s.player.x, z.y - s.player.y) < VIEW_RADIUS) { // pose only what can be on screen
-        const moved = Math.hypot(z.x - e.lx, z.y - e.ly);
+        const moved = Math.hypot(rx - e.lx, ry - e.ly);
         if (z.fx || z.fy) { e.fx = z.fx; e.fy = z.fy; }
         const p = e.anim.update(dt, { moved: moved < 1 ? moved : 0, fx: e.fx, fy: e.fy, weapon: 'none', dead: false, chase: z.mode === 'chase', stun: z.stun, wind: z.wind });
         e.puppet.update(p, e.fx, e.fy);
         e.puppet.container.tint = z.mode === 'chase' ? 0xffd0c0 : 0xffffff;
       }
-      e.lx = z.x; e.ly = z.y;
+      e.lx = rx; e.ly = ry;
     }
     // zombies that left the sim died: keep the body and play the fall
     for (const [id, e] of this.zs) {

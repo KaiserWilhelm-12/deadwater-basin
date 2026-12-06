@@ -28,7 +28,7 @@ export const RECIPES: Recipe[] = [
 /** Tunables (data-driven values live here, not in logic). */
 export const TUNING = {
   dt: 1 / 60,
-  playerSpeed: 4.2, playerMaxHp: 100,
+  playerSpeed: 4.2, playerAccel: 22, playerMaxHp: 100,
   hungerSecs: 540, thirstSecs: 360, starveDps: 1.2,
   eat: { canned: 35, water: 40, bandage: 35 },
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,

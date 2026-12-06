@@ -90,11 +90,14 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
 
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
   const driving = tickBase(s, m, input.mx, input.my, dt, ev);
-  if (!driving && mag > 0.05) {
-    const n = moveWithCollision(m, p.x, p.y, input.mx * TUNING.playerSpeed * dt, input.my * TUNING.playerSpeed * dt);
+  const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
+  p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;
+  if (Math.hypot(p.vx, p.vy) < 0.01 && !tx && !ty) { p.vx = 0; p.vy = 0; }
+  if (!driving && (p.vx || p.vy)) {
+    const n = moveWithCollision(m, p.x, p.y, p.vx * TUNING.playerSpeed * dt, p.vy * TUNING.playerSpeed * dt);
     p.x = n.x; p.y = n.y;
-    p.fx = input.mx / mag; p.fy = input.my / mag;
   }
+  if (!driving && mag > 0.05) { p.fx = input.mx / mag; p.fy = input.my / mag; }
   if (input.attack && !p.driving) doAttack(s, m, ev);
   if (input.interact) doInteract(s, m, ev);
 

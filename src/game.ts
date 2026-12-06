@@ -13,6 +13,7 @@ import { craft } from './sim/craft';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
 import { BaseLayer } from './baselayer';
 import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
+import { Interp } from './interp';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
 import { buildProps } from './props';
@@ -34,7 +35,8 @@ export interface Controller {
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
   // Render-resolution preset: ?q= wins, then the saved choice (the installed app has no address bar), then balanced
   const quality = new URLSearchParams(location.search).get('q') ?? localStorage.getItem(QUALITY_KEY) ?? 'balanced';
-  const scale = PRESETS[quality] ?? PRESETS.balanced;
+  const dpr = window.devicePixelRatio || 1;
+  const scale = quality === 'balanced' && dpr <= 1.5 ? 1 : PRESETS[quality] ?? PRESETS.balanced; // 0.85 of a 1x screen is a blurry fractional scale
   const app = new Application();
   await app.init({
     resizeTo: window, background: 0x0e1513, antialias: false,
@@ -54,6 +56,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   world.addChild(ground, objects);
   const ents = new EntityLayer(objects);
   const baseLayer = new BaseLayer(objects);
+  const ip = new Interp();
   const night = new Graphics();
   const ui = new Graphics();
   const qp = new URLSearchParams(location.search);
@@ -71,6 +74,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   applyBarricades(s, map);
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
+  if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
   await loadCharAtlases(survivorAtlases(lookOf()));
   const pAnim = new Animator('player');
@@ -129,6 +133,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     acc += frameDt;
     let guard = 5; // clamp steps per frame so a stall cannot spiral
     while (acc >= TUNING.dt && guard-- > 0) {
+      ip.snap(s);
       const d = input.direction();
       const w = screenDirToWorld(d.x, d.y);
       const mag = Math.min(1, Math.hypot(d.x, d.y));
@@ -137,8 +142,10 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       acc -= TUNING.dt;
     }
     if (guard <= 0) acc = 0;
+    ip.alpha = Math.min(1, acc / TUNING.dt);
     const p = s.player;
-    const moved = Math.hypot(p.x - lastX, p.y - lastY); lastX = p.x; lastY = p.y;
+    const rp = { ...ip.at('p', p) }; // where the player is drawn this frame
+    const moved = Math.hypot(rp.x - lastX, rp.y - lastY); lastX = rp.x; lastY = rp.y;
     if (!s.dead && moved > 0 && moved < 1) { // ignore teleports (restart/load)
       stride += moved;
       const mag = Math.min(1, Math.hypot(input.direction().x, input.direction().y));
@@ -151,12 +158,12 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       if (z) sfx.groan(Math.hypot(z.x - p.x, z.y - p.y) * 1.4, (z.x - p.x) / 14);
     }
 
-    const sp = worldToScreen(p.x, p.y);
-    const pm = Math.hypot(p.x - pLX, p.y - pLY); pLX = p.x; pLY = p.y;
+    const sp = worldToScreen(rp.x, rp.y);
+    const pm = Math.hypot(rp.x - pLX, rp.y - pLY); pLX = rp.x; pLY = rp.y;
     const pp = pAnim.update(frameDt, { moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon, dead: s.dead });
     pPuppet.update(pp, p.fx, p.fy);
     pPuppet.container.position.set(sp.x, sp.y);
-    pPuppet.container.zIndex = p.x + p.y;
+    pPuppet.container.zIndex = rp.x + rp.y;
     pPuppet.container.alpha = p.hurtT > 0 && Math.floor(p.hurtT * 20) % 2 === 0 ? 0.55 : 1;
     for (const r of roofs) { // roofs fade out while the player is inside
       const target = insideBuilding(r.b, p.x, p.y) ? 0 : 1;
@@ -164,14 +171,15 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     }
     let near: number | null = null, nd = 1.4;
     for (const c of s.containers) { const d = Math.hypot(c.x - p.x, c.y - p.y); if (!c.looted && d <= nd) { near = c.id; nd = d; } }
-    ents.sync(s, roofs, frameDt, near);
-    baseLayer.update(s, roofs);
+    ents.sync(s, roofs, frameDt, near, ip);
+    baseLayer.update(s, roofs, ip);
     pPuppet.container.visible = !p.driving; // the driver is inside the car
 
-    const k = 1 - Math.exp(-8 * frameDt);
+    const k = 1 - Math.exp(-9 * frameDt);
     cam = { x: cam.x + (sp.x - cam.x) * k, y: cam.y + (sp.y - cam.y) * k };
     world.scale.set(input.zoom);
-    world.position.set(app.screen.width / 2 - cam.x * input.zoom, app.screen.height / 2 - cam.y * input.zoom);
+    const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
+    world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom), snap(app.screen.height / 2 - cam.y * input.zoom));
 
     night.clear();
     const dk = darkness(s);

@@ -23,6 +23,8 @@ export interface Player {
   fx: number; fy: number; atkCd: number; hurtT: number; look: number;
   /** Id of the car being driven, or 0. */
   driving: number;
+  /** Smoothed move input (units of full speed): a short ramp up and down instead of an instant start and stop. */
+  vx?: number; vy?: number;
 }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;

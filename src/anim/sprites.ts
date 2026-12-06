@@ -61,6 +61,7 @@ export class SpriteFigure implements Figure {
   readonly container = new Container();
   private sprite: Sprite;
   private held: Sprite;
+  private oct = -1; private mv = false;
   constructor(private atlas: Atlas, private look: Look, private id: string) {
     const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
     this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
@@ -68,8 +69,16 @@ export class SpriteFigure implements Figure {
     this.sprite.tint = DECAY_TINT[look.decay];
   }
   update(p: PoseParams, fx: number, fy: number) {
+    this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; // hysteresis: a thumb or a shove hovering at the threshold must not flicker walk/idle
+    p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
     const { clip, i } = pickClip(p, (c) => this.atlas.len.get(c) ?? 0);
-    const { name, mirror } = frameName(clip, octant(fx, fy), i);
+    const want = octant(fx, fy);
+    if (this.oct < 0) this.oct = want;
+    else if (want !== this.oct) { // turn only once the facing is clearly inside the new octant (about 12 degrees past the boundary), so the sprite does not pop back and forth
+      const sa = Math.atan2((fx + fy) / 2, fx - fy), d = Math.abs(Math.atan2(Math.sin(sa - this.oct * Math.PI / 4), Math.cos(sa - this.oct * Math.PI / 4)));
+      if (d > Math.PI / 8 + 0.2) this.oct = want;
+    }
+    const { name, mirror } = frameName(clip, this.oct, i);
     this.sprite.texture = this.atlas.sheet.textures[name] ?? this.atlas.sheet.textures['idle_S_00'];
     const low = clip === 'death' || this.id === 'crawler'; this.sprite.anchor.set(low ? ANCHOR_LOW.x : ANCHOR.x, low ? ANCHOR_LOW.y : ANCHOR.y);
     // infected vary in build; survivors keep the proportions they were modelled with

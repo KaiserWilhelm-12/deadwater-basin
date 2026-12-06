@@ -3,6 +3,7 @@ import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
 import { insideBuilding } from './sim/map';
 import { GameState } from './sim/state';
+import type { Interp } from './interp';
 import type { Building } from './sim/map';
 
 const CAR_SCALE = 1.5; // cars are bigger than a tile's footprint on screen so they read as vehicles
@@ -28,7 +29,7 @@ export class BaseLayer {
     });
   }
 
-  update(s: GameState, roofs: Roof[]) {
+  update(s: GameState, roofs: Roof[], ip: Interp) {
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
     for (const [b, g] of this.sync(this.bars, s.barricades, drawBarricade)) {
       const sp = worldToScreen(b.x, b.y); g.position.set(sp.x, sp.y); g.zIndex = b.x + b.y + 0.4;
@@ -39,7 +40,7 @@ export class BaseLayer {
       g.getChildAt(0).visible = o.on; // running light
     }
     for (const [c, g] of this.sync(this.cars, s.cars, drawCar)) {
-      const sp = worldToScreen(c.x, c.y); g.position.set(sp.x, sp.y); g.zIndex = c.x + c.y;
+      const cp = ip.at(`c${c.id}`, c), sp = worldToScreen(cp.x, cp.y); g.position.set(sp.x, sp.y); g.zIndex = cp.x + cp.y;
       const sx = c.fx - c.fy; g.scale.set(sx < -0.05 ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); // the body is drawn facing screen-right/down; mirror for the other way
       g.getChildAt(0).visible = s.player.driving === c.id && c.speed > 0.3; // headlight pool while moving
     }

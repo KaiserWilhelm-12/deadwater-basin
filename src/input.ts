@@ -73,7 +73,8 @@ export class Input {
       this.stickView.knob = { x: o.x + dx, y: o.y + dy };
       const m = Math.hypot(dx, dy) / STICK_RADIUS;
       // small dead zone so a resting thumb does not drift the player
-      this.stick = m < 0.12 ? { x: 0, y: 0 } : { x: (dx / STICK_RADIUS), y: (dy / STICK_RADIUS) };
+      const r = m < 0.12 ? 0 : (m - 0.12) / 0.88; // remap past the dead zone so speed rises from zero, not from a jump
+      this.stick = r === 0 ? { x: 0, y: 0 } : { x: (dx / STICK_RADIUS / m) * r, y: (dy / STICK_RADIUS / m) * r };
     } else {
       const d = this.otherDist();
       if (d > 0 && this.pinchDist > 0) this.setZoom(this.zoom * (d / this.pinchDist));
