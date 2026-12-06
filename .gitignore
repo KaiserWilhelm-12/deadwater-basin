@@ -3,3 +3,9 @@ dist
 tools/raw_*.png
 *.log
 blender/renders_tmp/
+assets/packs/
+assets/mpfb_data/
+blender/*.txt
+blender/*.png
+blender/chars/
+blender/renders_tmp/
