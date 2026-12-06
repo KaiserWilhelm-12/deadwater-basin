@@ -1,15 +1,15 @@
 import { Container, Graphics } from 'pixi.js';
 import { Animator } from './anim/driver';
 import { zombieLook } from './anim/look';
-import { Puppet } from './anim/puppet';
+import { Figure, makeFigure } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
 import { Building, insideBuilding } from './sim/map';
 import { GameState } from './sim/state';
 
 type Roof = { b: Building; g: Graphics };
-interface Z { puppet: Puppet; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
-interface Corpse { puppet: Puppet; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
+interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
+interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
 const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26;
 
@@ -56,7 +56,7 @@ export class EntityLayer {
       live.add(z.id);
       let e = this.zs.get(z.id);
       if (!e) {
-        const look = zombieLook(z.id), puppet = new Puppet(look), bar = new Graphics();
+        const look = zombieLook(z.id), puppet = makeFigure(look), bar = new Graphics();
         bar.zIndex = 1e7; puppet.container.addChild(bar);
         this.objects.addChild(puppet.container);
         e = { puppet, anim: new Animator('zombie', look.decay === 2), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };
