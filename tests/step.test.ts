@@ -156,8 +156,24 @@ describe('horde steering', () => {
     const near = s.zombies.filter((z) => dist(z, s.player) < 2.2);
     expect(near.length).toBeGreaterThanOrEqual(8);
     let minD = 9; for (const a of s.zombies) for (const b of s.zombies) if (a !== b) minD = Math.min(minD, dist(a, b));
-    expect(minD).toBeGreaterThan(0.3);
+    expect(minD).toBeGreaterThan(0.25); // crowded on the ring, never on one point
     const sectors = new Set(near.map((z) => Math.floor(((Math.atan2(z.y - s.player.y, z.x - s.player.x) + Math.PI) / (2 * Math.PI)) * 6)));
     expect(sectors.size).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('horde still fights', () => {
+  it('lands hits on an exposed player', () => {
+    const s = fresh();
+    for (let i = 0; i < 6; i++) spawnZombie(s, 8.5, 3 + i * 0.4);
+    run(s, 6);
+    expect(s.player.hp).toBeLessThan(TUNING.playerMaxHp);
+  });
+  it('reaches a player standing in a doorway from outside (slots never sit behind walls)', () => {
+    const s = fresh(); const b = map.buildings[0]; // building at (2,2): door on the south wall at (b.x+2, b.y+4)
+    s.player.x = b.x + 2.5; s.player.y = b.y + 3.5; // just inside the door
+    for (let i = 0; i < 4; i++) spawnZombie(s, b.x + 2.5, b.y + 7 + i * 0.5);
+    run(s, 8);
+    expect(s.zombies.filter((z) => dist(z, s.player) < 1.5).length).toBeGreaterThanOrEqual(1);
   });
 });

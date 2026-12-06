@@ -40,12 +40,16 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
         <div>Day {hud.day} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
+        <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>
       </div>
       <div style={{ position: 'absolute', top: SAFE.top, right: SAFE.right, textAlign: 'right', pointerEvents: 'auto' }}>
         <div style={{ marginBottom: 4 }}>Weapon: {hud.weapon} (Q)</div>
         {USABLE.map(([id, key]) => (
           <button key={id} disabled={!hud.inv[id]} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px', opacity: hud.inv[id] ? 1 : 0.4 }}
             onClick={() => ctl().use(id)}>[{key}] {ITEM_NAMES[id]} x{hud.inv[id] ?? 0}</button>
+        ))}
+        {(['kit', 'genset', 'fuel'] as const).filter((id) => hud.inv[id]).map((id) => (
+          <button key={id} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px' }} onClick={() => ctl().use(id)}>{ITEM_NAMES[id]} x{hud.inv[id]} (place)</button>
         ))}
         {(['bat', 'pistol'] as const).filter((w) => hud.inv[w]).map((w) => (
           <button key={w} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px', borderColor: hud.weapon === w ? '#e6c24a' : '#6c8a7a' }}
@@ -56,8 +60,8 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
       <div style={{ position: 'absolute', right: `max(24px, env(safe-area-inset-right))`, bottom: `max(28px, env(safe-area-inset-bottom))`, display: 'flex', gap: 16, alignItems: 'flex-end', pointerEvents: 'auto' }}>
         <button style={{ ...btn, width: 64, height: 64, borderColor: craftOpen ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setCraftOpen((o) => !o)}>CRAFT (C)</button>
         <button style={{ ...btn, width: 64, height: 64, borderColor: hud.sneak ? '#e6c24a' : '#6c8a7a', background: hud.sneak ? 'rgba(80,70,20,0.85)' : btn.background }} onPointerDown={() => ctl().toggleSneak()}>{hud.sneak ? 'SNEAK ON' : 'SNEAK'}</button>
-        <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot ? '#e6c24a' : '#6c8a7a' }}
-          onPointerDown={() => ctl().interact()}>LOOT (E)</button>
+        <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot || hud.ctx ? '#e6c24a' : '#6c8a7a' }}
+          onPointerDown={() => ctl().interact()}>{hud.ctx ?? 'LOOT (E)'}</button>
         <button style={{ ...btn, width: 100, height: 100, borderRadius: 50, background: 'rgba(150,40,35,0.8)' }}
           onPointerDown={() => ctl().attackHeld(true)} onPointerUp={() => ctl().attackHeld(false)}
           onPointerCancel={() => ctl().attackHeld(false)} onPointerLeave={() => ctl().attackHeld(false)}>ATTACK</button>

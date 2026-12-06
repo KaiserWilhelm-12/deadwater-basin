@@ -1,0 +1,148 @@
+import { ItemId, TUNING } from './items';
+import { GameMap, insideBuilding, isBlocked, moveWithCollision, nearestFree, Tile } from './map';
+import type { GameEvent, GameState, Zombie } from './state';
+
+const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
+const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot(a.x - bx, a.y - by);
+const msg = (text: string): GameEvent => ({ t: 'msg', text });
+
+/** Door tile of a building (the gap in its south wall) and its centre. */
+export const doorOf = (b: { x: number; y: number }) => ({ tx: b.x + 2, ty: b.y + 4, cx: b.x + 2.5, cy: b.y + 4.5 });
+
+/** Barricades are solid Obstacle tiles on the shared map: a new game or a load must first put every door back to open floor. */
+export function resetDoors(m: GameMap) {
+  for (const b of m.buildings) { const d = doorOf(b); m.tiles[d.ty * m.size + d.tx] = Tile.Floor; }
+}
+export function applyBarricades(s: GameState, m: GameMap) {
+  resetDoors(m);
+  for (const bar of s.barricades) m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Obstacle;
+}
+
+/** A few drivable cars parked on the road crossings (separate from the solid parked props). */
+export function placeCars(s: GameState, m: GameMap) {
+  for (const [x, y] of [[8.5, 24.5], [24.5, 8.5], [40.5, 40.5]].slice(0, TUNING.carCount)) {
+    const p = nearestFree(m, x, y);
+    s.cars.push({ id: s.nextId++, x: p.x, y: p.y, fx: 0, fy: 1, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+  }
+}
+
+const insideAny = (m: GameMap, x: number, y: number) => m.buildings.some((b) => insideBuilding(b, x, y));
+const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: number, r: number): T | null => {
+  let best: T | null = null, bd = r;
+  for (const o of list) { const d = dist(o, x, y); if (d <= bd) { best = o; bd = d; } }
+  return best;
+};
+
+/** Kit, generator and fuel are "used" by placing them in the world. */
+export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'fuel'): GameEvent[] {
+  const p = s.player;
+  if (s.dead || have(s, id) <= 0 || p.driving) return [];
+  const take = () => { s.inv[id] = have(s, id) - 1; };
+  if (id === 'kit') {
+    const b = m.buildings.find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
+    if (!b) return [msg('Stand by a door to barricade it')];
+    const d = doorOf(b);
+    if (s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return [msg('Already barricaded')];
+    if (dist({ x: d.cx, y: d.cy }, p.x, p.y) < 0.8) return [msg('Step back from the door first')];
+    s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
+    m.tiles[d.ty * m.size + d.tx] = Tile.Obstacle; take();
+    return [msg('Door barricaded')];
+  }
+  if (id === 'genset') {
+    const x = p.x + p.fx * 0.9, y = p.y + p.fy * 0.9;
+    if (!insideAny(m, x, y) || isBlocked(m, x, y)) return [msg('Set the generator down indoors, in the open')];
+    s.generators.push({ id: s.nextId++, x, y, fuel: 0, on: false, t: 0 }); take();
+    return [msg('Generator placed. Add fuel, then start it')];
+  }
+  const g = nearest(s.generators, p.x, p.y, 1.8), c = nearest(s.cars, p.x, p.y, 2.2);
+  if (g && (!c || dist(g, p.x, p.y) <= dist(c, p.x, p.y))) { g.fuel += TUNING.genFuelSecs; take(); return [msg('Generator refuelled')]; }
+  if (c) { c.fuel += TUNING.carFuelCan; take(); return [msg('Car refuelled')]; }
+  return [msg('Nothing here to refuel')];
+}
+
+/** Context action beyond looting: drive, start/stop a generator, pull down a barricade. Returns true if it did something. */
+export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean {
+  const p = s.player;
+  if (p.driving) { exitCar(s, m, ev); return true; }
+  const car = nearest(s.cars, p.x, p.y, 1.7);
+  if (car) {
+    if (car.fuel <= 0) { ev.push(msg('Out of fuel')); return true; }
+    p.driving = car.id; p.x = car.x; p.y = car.y; ev.push(msg('Driving. Tap the action button to get out')); return true;
+  }
+  const g = nearest(s.generators, p.x, p.y, 1.4);
+  if (g) {
+    if (!g.on && g.fuel <= 0) { ev.push(msg('Generator needs fuel')); return true; }
+    g.on = !g.on; ev.push(msg(g.on ? 'Generator running (it is loud)' : 'Generator off')); return true;
+  }
+  const bar = nearest(s.barricades, p.x, p.y, 1.5);
+  if (bar) {
+    s.barricades = s.barricades.filter((x) => x !== bar); m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Floor;
+    s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); return true;
+  }
+  return false;
+}
+
+/** What the context button would do right now (for its label). */
+export function contextAction(s: GameState): string | null {
+  const p = s.player;
+  if (p.driving) return 'EXIT CAR';
+  if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
+  const g = nearest(s.generators, p.x, p.y, 1.4);
+  if (g) return g.on ? 'STOP' : 'START';
+  if (nearest(s.barricades, p.x, p.y, 1.5)) return 'REMOVE';
+  return null;
+}
+
+function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {
+  const p = s.player, car = s.cars.find((c) => c.id === p.driving);
+  p.driving = 0;
+  if (car) { car.speed = 0; const f = nearestFree(m, car.x + 1.1, car.y + 0.4); p.x = f.x; p.y = f.y; }
+  ev.push(msg('Out of the car'));
+}
+
+/** Infected pound on a barricade they are stuck behind. */
+export function zombieVsBarricade(s: GameState, z: Zombie, dt: number) {
+  if (z.mode !== 'chase') return;
+  for (const b of s.barricades) if (dist(b, z.x, z.y) < TUNING.barricadeReach) b.hp -= TUNING.zombieBarricadeDps * dt;
+}
+
+/** Drive: the car follows the stick, burns fuel, is loud, and runs infected down. */
+function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, ev: GameEvent[]) {
+  const p = s.player, car = s.cars.find((c) => c.id === p.driving);
+  if (!car) { p.driving = 0; return; }
+  const mag = Math.min(1, Math.hypot(mx, my));
+  if (mag > 0.05) { car.fx = mx / mag; car.fy = my / mag; }
+  const want = mag * TUNING.carSpeed;
+  car.speed += (want - car.speed) * Math.min(1, dt * 3); // gentle accel / brake
+  const n = moveWithCollision(m, car.x, car.y, car.fx * car.speed * dt, car.fy * car.speed * dt, TUNING.carRadius);
+  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) car.speed *= 0.5; // scraping a wall
+  car.x = n.x; car.y = n.y; p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy;
+  if (car.speed > 0.4) {
+    car.fuel -= TUNING.carBurn * dt; car.noiseT -= dt;
+    if (car.noiseT <= 0) { car.noiseT = TUNING.carNoiseEvery; s.noises.push({ x: car.x, y: car.y, r: TUNING.carNoiseR, t: 0.8 }); }
+  }
+  if (car.speed >= TUNING.carHitSpeed)
+    for (const z of [...s.zombies]) if (dist(z, car.x, car.y) < 0.95) {
+      s.zombies = s.zombies.filter((o) => o !== z); s.kills++; ev.push({ t: 'hit', x: z.x, y: z.y }, { t: 'kill', x: z.x, y: z.y });
+    }
+  if (car.fuel <= 0) { car.fuel = 0; ev.push(msg('Out of fuel')); exitCar(s, m, ev); }
+}
+
+/** Per-tick base systems: driving, generators, broken barricades. Returns true while the player is driving (so step skips walking). */
+export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: number, ev: GameEvent[]): boolean {
+  const driving = s.player.driving > 0;
+  if (driving) driveCar(s, m, mx, my, dt, ev);
+  for (const g of s.generators) {
+    if (!g.on) continue;
+    g.fuel -= dt; g.t -= dt;
+    if (g.t <= 0) { g.t = TUNING.genNoiseEvery; s.noises.push({ x: g.x, y: g.y, r: TUNING.genNoiseR, t: 1 }); }
+    if (g.fuel <= 0) { g.fuel = 0; g.on = false; ev.push(msg('Generator ran dry')); }
+  }
+  const broken = s.barricades.filter((b) => b.hp <= 0);
+  if (broken.length) {
+    for (const b of broken) m.tiles[Math.floor(b.y) * m.size + Math.floor(b.x)] = Tile.Floor;
+    s.barricades = s.barricades.filter((b) => b.hp > 0); ev.push(msg('A barricade broke'));
+  }
+  return driving;
+}
+

@@ -38,3 +38,14 @@ Procedural wet-street look (ART.md), AI-generated ground grain from local ComfyU
 
 ## Animation + character models (done)
 Procedural rig (src/anim): poses are 3D joints projected to 2:1 iso, so all 8 directions come from one definition. Animator turns sim state/events into poses (gait phase is distance-driven). Gait bands (stand/sneak/walk/run) are shared with the noise system (src/sim/gait.ts). Infected lunge has a 0.35 s windup (dodgeable). Models: 4 survivors, 6 infected archetypes (fisherman, logger, cannery worker, clinic staff, dock hand, townsperson) x 3 decay states x body types. Corpses stay (max 15, fade after 30 s). Dev views: ?gallery (all animations x 8 directions), ?gallery=looks (models), &zoom=2 to inspect.
+
+## Milestones 2-4 (done, 2026-12-06)
+- **M2 survival + crafting + save:** hunger/thirst/health, day/night, local save (all earlier) plus crafting basics: rags, scrap and planks from loot become bandages, pistol ammo and barricade kits (`src/sim/craft.ts`, CRAFT panel / C key).
+- **M3 infected + combat + noise:** already met (sight/hearing AI, melee + pistol, noise). Added horde steering: each chaser takes a personal slot on a ring around the player and separates from others, so a crowd surrounds instead of queueing (`chaseSlot`, `separation` in `src/sim/zombie.ts`). One in ten infected is a slow crawler.
+- **M4 base + power + vehicles-lite** (`src/sim/base.ts`, `src/baselayer.ts`):
+  - Barricade kit on a building's door tile: solid until infected chewing on it break it (`barricadeHp`), removable for a plank.
+  - Generator (indoors) takes fuel cans, lights its room at night, and is loud (noise pulses draw infected).
+  - Three drivable cars on the road crossings: faster than walking, burn fuel, loud, run infected down, infected cannot hurt the driver.
+  - One context button: LOOT / DRIVE / EXIT CAR / START / STOP / REMOVE.
+- **Install:** production build is an offline PWA (manifest, icons, service worker); it needs https to install offline (see README note in the report). Quality preset button persists for the installed app.
+- Not done: base building beyond door barricades (no walls/furniture), car damage/repair, generator lights beyond a night glow, real-device frame-rate numbers.

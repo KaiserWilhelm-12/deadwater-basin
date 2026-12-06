@@ -95,3 +95,14 @@ function placeProps(size: number, tiles: Uint8Array, buildings: Building[]): Pro
   }
   return props;
 }
+
+/** Nearest walkable spot to (x, y), searched in growing rings; the point itself if it is already free. */
+export function nearestFree(m: GameMap, x: number, y: number): { x: number; y: number } {
+  if (!isBlocked(m, x, y)) return { x, y };
+  for (let r = 1; r < m.size; r++)
+    for (let a = 0; a < 16; a++) {
+      const nx = Math.floor(x) + 0.5 + Math.cos((a / 16) * Math.PI * 2) * r, ny = Math.floor(y) + 0.5 + Math.sin((a / 16) * Math.PI * 2) * r;
+      if (!isBlocked(m, nx, ny)) return { x: nx, y: ny };
+    }
+  return { x, y };
+}

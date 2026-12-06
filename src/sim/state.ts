@@ -1,7 +1,8 @@
 import { ItemId, LOOT_TABLE, TUNING, WeaponId } from './items';
-import { GameMap, insideBuilding, isBlocked } from './map';
+import { GameMap, insideBuilding, isBlocked, nearestFree } from './map';
 import { losClear } from './path';
 import { rand, randInt } from './rng';
+import { placeCars, resetDoors } from './base';
 import type { Vec } from './iso';
 
 export type ZMode = 'idle' | 'investigate' | 'chase' | 'search';
@@ -11,15 +12,21 @@ export interface Zombie {
   path: Vec[]; fx: number; fy: number;
 }
 export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>> }
+export interface Barricade { id: number; x: number; y: number; hp: number }
+export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
+export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number }
 export interface Noise { x: number; y: number; r: number; t: number }
 export interface Player {
   x: number; y: number; hp: number; hunger: number; thirst: number;
   fx: number; fy: number; atkCd: number; hurtT: number; look: number;
+  /** Id of the car being driven, or 0. */
+  driving: number;
 }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;
   player: Player; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   containers: Container[]; zombies: Zombie[]; noises: Noise[];
+  barricades: Barricade[]; generators: Generator[]; cars: Car[];
 }
 
 export type GameEvent =
@@ -70,10 +77,11 @@ export function spawnZombie(s: GameState, x: number, y: number) {
 export function createState(m: GameMap, seed: number): GameState {
   const s: GameState = {
     version: SAVE_VERSION, rng: seed, time: 0.1 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
-    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0 },
-    inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [],
+    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0 },
+    inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [],
   };
   s.player.look = Math.floor(rand(s) * 4); // which survivor model
+  resetDoors(m); // barricades live on the shared map: a new game starts with every door open
   for (const b of m.buildings) {
     const used = new Set<string>();
     for (let n = randInt(s, 2, 3); n > 0; n--) {
@@ -83,6 +91,7 @@ export function createState(m: GameMap, seed: number): GameState {
       s.containers.push({ id: s.nextId++, x: x + 0.5, y: y + 0.5, looted: false, items: rollLoot(s) });
     }
   }
+  placeCars(s, m);
   for (let i = 0; i < TUNING.zombieStart; i++) {
     const p = freeSpot(s, m, 14, false);
     if (p) spawnZombie(s, p.x, p.y);
@@ -101,8 +110,15 @@ export function deserialize(json: string | null): GameState | null {
   try {
     const s = JSON.parse(json) as GameState;
     if (s.version !== SAVE_VERSION || !s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers) || s.dead) return null;
-    s.player.look ??= 0;
+    s.player.look ??= 0; s.player.driving ??= 0;
+    s.barricades ??= []; s.generators ??= []; s.cars ??= []; // saves from before base building
     for (const z of s.zombies) z.wind ??= 0; // saves from before the lunge windup existed
     return s;
   } catch { return null; }
+}
+
+/** A save can predate a map change (the map is regenerated on load): lift anything standing on a now-blocked tile to the nearest free one. */
+export function repairPositions(s: GameState, m: GameMap): void {
+  const fix = (o: { x: number; y: number }) => { const f = nearestFree(m, o.x, o.y); o.x = f.x; o.y = f.y; };
+  fix(s.player); for (const z of s.zombies) fix(z); for (const c of s.containers) fix(c);
 }

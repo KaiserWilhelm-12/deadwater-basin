@@ -26,6 +26,8 @@ export class Atmosphere {
   private ripples = new Graphics();
   private lampGlows: Sprite[] = [];
   private windowGlows: Sprite[] = [];
+  private genGlows = new Map<number, Sprite>();
+  private glowTex: Texture;
   private streaks: { x: number; y: number; l: number; v: number }[] = [];
   private fogPuffs: { s: Sprite; vx: number }[] = [];
   private puddles: { x: number; y: number; v: number }[];
@@ -34,6 +36,7 @@ export class Atmosphere {
   constructor(private app: Application, world: Container, map: GameMap, windows: Window[], quality: string, rainOn: boolean) {
     world.addChildAt(this.ripples, 1); // above ground, below objects
     const glow = radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]);
+    this.glowTex = glow;
     const vig = radialTexture([[0, 'rgba(5,8,12,0)'], [0.62, 'rgba(5,8,12,0)'], [1, 'rgba(5,8,12,0.62)']], 256);
     this.vignette = new Sprite(vig);
     this.puddles = map.props.filter((p) => p.kind === 'puddle');
@@ -58,13 +61,18 @@ export class Atmosphere {
   }
 
   /** dark: 0 day..1 night. world: for mirroring camera. (px,py) player world pos for ripple culling. */
-  update(dt: number, dark: number, world: Container, px: number, py: number) {
+  update(dt: number, dark: number, world: Container, px: number, py: number, gens: { id: number; x: number; y: number; on: boolean }[] = []) {
     this.t += dt;
     const W = this.app.screen.width, H = this.app.screen.height;
     this.lights.position.set(world.position.x, world.position.y); this.lights.scale.set(world.scale.x, world.scale.y);
     this.lights.alpha = Math.min(1, dark * 1.1);
     const flick = 0.92 + Math.sin(this.t * 7) * 0.03;
     for (const s of this.lampGlows) s.alpha = flick;
+    for (const g of gens) { // a running generator lights its room (warm additive pool, like the lamps)
+      let sp = this.genGlows.get(g.id);
+      if (!sp) { sp = new Sprite(this.glowTex); sp.anchor.set(0.5); sp.tint = 0xffd79a; sp.blendMode = 'add'; const w = worldToScreen(g.x, g.y); sp.position.set(w.x, w.y - 8); sp.scale.set(3.2, 2.2); this.lights.addChild(sp); this.genGlows.set(g.id, sp); }
+      sp.visible = g.on; sp.alpha = flick;
+    }
     this.vignette.width = W; this.vignette.height = H;
     for (const f of this.fogPuffs) { f.s.x += f.vx * dt; if (f.s.x > W + 400) f.s.x = -400; f.s.y = Math.min(f.s.y, H + 200); }
     this.rain.clear();

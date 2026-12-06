@@ -1,6 +1,7 @@
 import { ITEM_NAMES, ItemId, TUNING, WEAPONS, WeaponId } from './items';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
+import { interactBase, tickBase, useWorldItem } from './base';
 import { freeSpot, GameEvent, GameState, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 
@@ -14,8 +15,9 @@ const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const addItem = (s: GameState, id: ItemId, n: number) => { s.inv[id] = have(s, id) + n; };
 
 /** Use a consumable. Returns events (so the HUD can toast). */
-export function useItem(s: GameState, id: ItemId): GameEvent[] {
+export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] {
   if (s.dead || have(s, id) <= 0) return [];
+  if (id === 'kit' || id === 'genset' || id === 'fuel') return m ? useWorldItem(s, m, id) : [];
   const p = s.player;
   if (id === 'canned') p.hunger = Math.min(100, p.hunger + TUNING.eat.canned);
   else if (id === 'water') p.thirst = Math.min(100, p.thirst + TUNING.eat.water);
@@ -64,13 +66,14 @@ function doAttack(s: GameState, m: GameMap, ev: GameEvent[]) {
   }
 }
 
-function doInteract(s: GameState, ev: GameEvent[]) {
+function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
+  if (s.player.driving) { interactBase(s, m, ev); return; }
   let best = null as GameState['containers'][number] | null, bd = 1.4;
   for (const c of s.containers) {
     const d = Math.hypot(c.x - s.player.x, c.y - s.player.y);
     if (!c.looted && d <= bd) { best = c; bd = d; }
   }
-  if (!best) return;
+  if (!best) { interactBase(s, m, ev); return; }
   best.looted = true;
   for (const [id, n] of Object.entries(best.items) as [ItemId, number][]) addItem(s, id, n);
   ev.push({ t: 'loot', items: best.items });
@@ -86,13 +89,14 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.hurtT = Math.max(0, p.hurtT - dt);
 
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
-  if (mag > 0.05) {
+  const driving = tickBase(s, m, input.mx, input.my, dt, ev);
+  if (!driving && mag > 0.05) {
     const n = moveWithCollision(m, p.x, p.y, input.mx * TUNING.playerSpeed * dt, input.my * TUNING.playerSpeed * dt);
     p.x = n.x; p.y = n.y;
     p.fx = input.mx / mag; p.fy = input.my / mag;
   }
-  if (input.attack) doAttack(s, m, ev);
-  if (input.interact) doInteract(s, ev);
+  if (input.attack && !p.driving) doAttack(s, m, ev);
+  if (input.interact) doInteract(s, m, ev);
 
   p.hunger = Math.max(0, p.hunger - (dt * 100) / TUNING.hungerSecs);
   p.thirst = Math.max(0, p.thirst - (dt * 100) / TUNING.thirstSecs);

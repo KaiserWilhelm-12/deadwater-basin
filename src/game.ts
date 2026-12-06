@@ -4,12 +4,14 @@ import { Input } from './input';
 import { screenDirToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId } from './sim/items';
 import { generateMap, insideBuilding } from './sim/map';
-import { createState, deserialize, GameState, serialize } from './sim/state';
+import { createState, deserialize, GameState, repairPositions, serialize } from './sim/state';
 import { darkness, dayNumber, equip, step, useItem } from './sim/step';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
 import { craft } from './sim/craft';
+import { applyBarricades, contextAction, placeCars } from './sim/base';
+import { BaseLayer } from './baselayer';
 import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
@@ -18,19 +20,21 @@ import { buildWorld, GroundTex } from './world';
 
 const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.85, high: 1 };
 const SAVE_KEY = 'deadwater.save.v1';
+const QUALITY_KEY = 'deadwater.quality';
 
 export interface Hud {
   hp: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
-  day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; fps: number; zoom: number;
-  toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean;
+  day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
+  toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
 }
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
-  // ?q=battery|balanced|high picks the render-resolution scale (default balanced)
-  const scale = PRESETS[new URLSearchParams(location.search).get('q') ?? 'balanced'] ?? PRESETS.balanced;
+  // Render-resolution preset: ?q= wins, then the saved choice (the installed app has no address bar), then balanced
+  const quality = new URLSearchParams(location.search).get('q') ?? localStorage.getItem(QUALITY_KEY) ?? 'balanced';
+  const scale = PRESETS[quality] ?? PRESETS.balanced;
   const app = new Application();
   await app.init({
     resizeTo: window, background: 0x0e1513, antialias: false,
@@ -49,6 +53,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const world = new Container();
   world.addChild(ground, objects);
   const ents = new EntityLayer(objects);
+  const baseLayer = new BaseLayer(objects);
   const night = new Graphics();
   const ui = new Graphics();
   const qp = new URLSearchParams(location.search);
@@ -61,6 +66,9 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
   const saved = deserialize(localStorage.getItem(SAVE_KEY));
   let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
+  if (saved) repairPositions(saved, map);
+  if (saved && saved.cars.length === 0) placeCars(saved, map); // saves from before vehicles
+  applyBarricades(s, map);
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
@@ -81,13 +89,14 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
-    use: (id) => { for (const e of useItem(s, id)) if (e.t === 'msg') toast(e.text); },
+    use: (id) => { for (const e of useItem(s, id, map)) if (e.t === 'msg') toast(e.text); },
     equip: (w) => equip(s, w),
     craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
+    cycleQuality: () => { const k = Object.keys(PRESETS); localStorage.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
     attackHeld: (on) => { input.touchAttack = on; },
-    restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); setLook(); },
+    restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
@@ -156,6 +165,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     let near: number | null = null, nd = 1.4;
     for (const c of s.containers) { const d = Math.hypot(c.x - p.x, c.y - p.y); if (!c.looted && d <= nd) { near = c.id; nd = d; } }
     ents.sync(s, roofs, frameDt, near);
+    baseLayer.update(s, roofs);
+    pPuppet.container.visible = !p.driving; // the driver is inside the car
 
     const k = 1 - Math.exp(-8 * frameDt);
     cam = { x: cam.x + (sp.x - cam.x) * k, y: cam.y + (sp.y - cam.y) * k };
@@ -166,7 +177,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const dk = darkness(s);
     night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
     if (dk > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x070d22, alpha: dk * 0.62 });
-    atmos.update(frameDt, dk, world, p.x, p.y);
+    atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
     sfx.setNight(dk);
     flash = Math.max(0, flash - frameDt);
     if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
@@ -185,7 +196,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       hudAcc = 0;
       onHud({
         hp: p.hp, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
-        dead: s.dead, secs: s.time, canLoot: near !== null, fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch,
+        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced',
       });
     }
   });

@@ -1,4 +1,5 @@
 import { isCrawler } from '../anim/look';
+import { zombieVsBarricade } from './base';
 import { TUNING } from './items';
 import { GameMap, isBlocked, moveWithCollision } from './map';
 import { findPath, losClear, walkClear } from './path';
@@ -29,7 +30,7 @@ export function chaseSlot(m: GameMap, z: Zombie, px: number, py: number, d: numb
   const r = Math.min(2, Math.max(0.75, d * 0.3));
   const ang = Math.atan2(z.y - py, z.x - px) + (((z.id * GOLDEN) % 1) - 0.5) * 2 * Math.PI * 0.6;
   const x = px + Math.cos(ang) * r, y = py + Math.sin(ang) * r;
-  return isBlocked(m, x, y) ? { x: px, y: py } : { x, y };
+  return isBlocked(m, x, y) || !losClear(m, px, py, x, y) ? { x: px, y: py } : { x, y }; // never a spot behind a wall
 }
 
 /** Push away from other infected (and the player's body) in proportion to overlap, so bodies never stack on one point. */
@@ -41,7 +42,7 @@ export function separation(s: GameState, z: Zombie, px: number, py: number, spee
     const f = ((radius - d) / radius) * k * speed;
     if (d > 1e-4) { sx += (ox / d) * f; sy += (oy / d) * f; } else { const a = z.id * 2.4; sx += Math.cos(a) * f; sy += Math.sin(a) * f; } // exact overlap: any stable direction
   };
-  for (const o of s.zombies) if (o !== z) push(z.x - o.x, z.y - o.y, 0.6, 1.6);
+  for (const o of s.zombies) if (o !== z) push(z.x - o.x, z.y - o.y, 0.7, 1.6);
   push(z.x - px, z.y - py, 0.55, 1.6);
   return { x: sx, y: sy };
 }
@@ -54,7 +55,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     z.wind -= dt;
     if (z.wind <= 0) {
       z.atkCd = TUNING.zombieHitCd;
-      if (!s.dead && Math.hypot(p.x - z.x, p.y - z.y) <= 1.0 && p.hurtT <= 0) {
+      if (!s.dead && !p.driving && Math.hypot(p.x - z.x, p.y - z.y) <= 1.0 && p.hurtT <= 0) {
         p.hp -= TUNING.zombieDmg; p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' });
       }
     }
@@ -95,6 +96,9 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     }
     while (z.path.length && Math.hypot(z.path[0].x - z.x, z.path[0].y - z.y) < 0.35) z.path.shift();
     if (z.path.length) { gx = z.path[0].x; gy = z.path[0].y; }
+    else if (z.mode === 'chase' && s.barricades.length) { // walled off: go and break the nearest barricade
+      let bd = 25; for (const b of s.barricades) { const d2 = Math.hypot(b.x - z.x, b.y - z.y); if (d2 < bd) { bd = d2; gx = b.x; gy = b.y; } }
+    }
   } else z.path = [];
 
   const vx = gx - z.x, vy = gy - z.y, vl = Math.hypot(vx, vy) || 1;
@@ -104,12 +108,13 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   const mv = Math.hypot(dx, dy), cap = speed * dt * 1.25; if (mv > cap) { dx *= cap / mv; dy *= cap / mv; }
   const n = moveWithCollision(m, z.x, z.y, dx, dy, 0.28);
   z.fx = vx / vl; z.fy = vy / vl; z.x = n.x; z.y = n.y;
+  zombieVsBarricade(s, z, dt);
   attack(s, z, Math.hypot(p.x - z.x, p.y - z.y), ev);
 }
 
 function attack(s: GameState, z: Zombie, d: number, ev: GameEvent[]) {
   const p = s.player;
-  if (s.dead || d > 0.85 || z.atkCd > 0 || p.hurtT > 0) return;
+  if (s.dead || s.player.driving || d > 0.85 || z.atkCd > 0 || p.hurtT > 0) return; // a driver is out of reach
   z.wind = TUNING.windup;
   const dl = d || 1; z.fx = (p.x - z.x) / dl; z.fy = (p.y - z.y) / dl; // face the target for the lunge
   ev.push({ t: 'lunge', id: z.id });

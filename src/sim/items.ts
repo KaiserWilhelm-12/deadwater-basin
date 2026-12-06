@@ -1,8 +1,8 @@
-export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol' | 'rag' | 'scrap';
+export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol' | 'rag' | 'scrap' | 'planks' | 'kit' | 'fuel' | 'genset';
 export type WeaponId = 'fists' | 'bat' | 'pistol';
 
 export const ITEM_NAMES: Record<ItemId, string> = {
-  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol', rag: 'Rags', scrap: 'Scrap metal',
+  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol', rag: 'Rags', scrap: 'Scrap metal', planks: 'Planks', kit: 'Barricade kit', fuel: 'Fuel can', genset: 'Generator',
 };
 
 export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean }
@@ -14,13 +14,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 /** Loot weights: [item, weight, min qty, max qty]. */
 export const LOOT_TABLE: [ItemId, number, number, number][] = [
-  ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1], ['rag', 2.5, 1, 3], ['scrap', 2, 1, 3],
+  ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1], ['rag', 2.5, 1, 3], ['scrap', 2, 1, 3], ['planks', 2.5, 1, 3], ['fuel', 1.4, 1, 1], ['genset', 0.3, 1, 1],
 ];
 
 /** Crafting basics: turn scavenged materials into supplies. */
 export interface Recipe { id: string; name: string; needs: Partial<Record<ItemId, number>>; makes: Partial<Record<ItemId, number>> }
 export const RECIPES: Recipe[] = [
   { id: 'bandage', name: 'Bandage', needs: { rag: 2 }, makes: { bandage: 1 } },
+  { id: 'kit', name: 'Barricade kit', needs: { planks: 2, scrap: 1 }, makes: { kit: 1 } },
   { id: 'ammo', name: 'Pistol ammo x4', needs: { scrap: 2, rag: 1 }, makes: { ammo: 4 } },
 ];
 
@@ -33,5 +34,8 @@ export const TUNING = {
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
   speedWander: 0.9, speedInvestigate: 1.8, speedChase: 2.9, crawlerSpeedMul: 0.4,
   sightDay: 8, sightNight: 5, quietNoise: 1.5, sneakNoise: 2.5, walkNoise: 5, runNoise: 10, windup: 0.35,
+  barricadeHp: 14, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
+  genFuelSecs: 150, genNoiseR: 16, genNoiseEvery: 5, genLightR: 7,
+  carSpeed: 8, carBurn: 1, carFuelCan: 60, carStartFuel: 45, carNoiseR: 26, carNoiseEvery: 0.6, carHitSpeed: 3, carRadius: 0.45, carCount: 3,
   zombieStart: 26, zombieCap: 34, respawnSecs: 15, dayLength: 240,
 };
