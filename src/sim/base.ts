@@ -1,5 +1,5 @@
 import { ItemId, TUNING } from './items';
-import { buildingAtTile, GameMap, isBlocked, moveWithCollision, nearestFree, Tile } from './map';
+import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -14,11 +14,13 @@ export const doorOf = (b: { x: number; y: number; door?: { x: number; y: number 
 
 /** Barricades are solid Obstacle tiles on the shared map: a new game or a load must first put every door back to open floor. */
 export function resetDoors(m: GameMap) {
+  if (m.src) { (m.src as unknown as { importDiffs(d: undefined): void }).importDiffs(undefined); return; } // lazy world: dropping every edit reopens every door
   for (const b of m.buildings) { const d = doorOf(b); m.tiles[d.ty * m.size + d.tx] = Tile.Floor; }
 }
 export function applyBarricades(s: GameState, m: GameMap) {
   resetDoors(m);
-  for (const bar of s.barricades) m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Obstacle;
+  if (m.src) (m.src as unknown as { importDiffs(d: Record<number, number[]> | undefined): void }).importDiffs(s.edits);
+  for (const bar of s.barricades) setTile(m, bar.x, bar.y, Tile.Obstacle);
 }
 
 /** A few drivable cars parked on the road crossings (separate from the solid parked props). */
@@ -29,7 +31,7 @@ export function placeCars(s: GameState, m: GameMap) {
   }
 }
 
-const insideAny = (m: GameMap, x: number, y: number) => buildingAtTile(m, x, y) >= 0;
+const insideAny = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: number, r: number): T | null => {
   let best: T | null = null, bd = r;
   for (const o of list) { const d = dist(o, x, y); if (d <= bd) { best = o; bd = d; } }
@@ -42,14 +44,14 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'f
   if (s.dead || have(s, id) <= 0 || p.driving) return [];
   const take = () => { s.inv[id] = have(s, id) - 1; };
   if (id === 'kit') {
-    const b = m.buildings.find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
+    const b = buildingsNear(m, p.x, p.y, TUNING.doorReach + 1).find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
     if (!b) return [msg('Stand by a door to barricade it')];
     const d = doorOf(b);
     if (s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return [msg('Already barricaded')];
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9; // per-axis: a body corner in the tile would be trapped in the new wall
     if (inBox(p) || s.zombies.some(inBox)) return [msg('Clear the doorway first')];
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
-    m.tiles[d.ty * m.size + d.tx] = Tile.Obstacle; take();
+    setTile(m, d.tx, d.ty, Tile.Obstacle); take();
     return [msg('Door barricaded')];
   }
   if (id === 'genset') {
@@ -80,7 +82,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   }
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
-    s.barricades = s.barricades.filter((x) => x !== bar); m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Floor;
+    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, bar.x, bar.y, Tile.Floor);
     s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); return true;
   }
   return false;
@@ -144,7 +146,7 @@ export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: n
   }
   const broken = s.barricades.filter((b) => b.hp <= 0);
   if (broken.length) {
-    for (const b of broken) m.tiles[Math.floor(b.y) * m.size + Math.floor(b.x)] = Tile.Floor;
+    for (const b of broken) setTile(m, b.x, b.y, Tile.Floor);
     s.barricades = s.barricades.filter((b) => b.hp > 0); ev.push(msg('A barricade broke'));
   }
   return driving;

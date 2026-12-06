@@ -31,14 +31,15 @@ export function buildProps(props: Prop[]): Graphics[] {
       g.rect(-12, -74, 24, 3).fill(0x3a3028);
       g.moveTo(-12, -72).lineTo(-60, -40).moveTo(12, -72).lineTo(60, -40).stroke({ color: 0x15191c, alpha: 0.5, width: 1 });
     } else if (p.kind === 'bin') {
-      box(g, 0.5, 0.5, 18, 0x405448);
-      g.rect(-7, -22, 14, 3).fill(0x2a3a30);
+      box(g, 0.9, 0.9, 30, 0x405448);
+      g.rect(-10, -34, 20, 4).fill(0x2a3a30);
     } else if (p.kind === 'car') {
       const col = CAR_COLS[p.v % CAR_COLS.length];
-      const w = p.r ? 0.5 : 0.95, d = p.r ? 0.95 : 0.5;
-      g.ellipse(0, 4, 24, 10).fill({ color: 0x000000, alpha: 0.3 });
-      box(g, w, d, 11, col);
-      box(g, w * 0.55, d * 0.55, 8, shade(col, 0.8)); // cabin: darker so it reads as glass-ish
+      const w = p.r ? 1.9 : 4.6, d = p.r ? 4.6 : 1.9;
+      g.ellipse(0, 4, 70, 26).fill({ color: 0x000000, alpha: 0.28 });
+      box(g, w, d, 22, col);
+      box(g, w * (p.r ? 0.9 : 0.5), d * (p.r ? 0.5 : 0.9), 8, shade(col, 0.8)); // cabin: darker so it reads as glass-ish
+      g.y -= 0;
       g.y -= 0;
     } else if (p.kind === 'tree') {
       const h = 46 + p.v * 9, k = shade(0x2c4a34, 0.85 + p.v * 0.08);

@@ -47,14 +47,25 @@ export const RECIPES: Recipe[] = [
 /** Tunables (data-driven values live here, not in logic). */
 export const TUNING = {
   dt: 1 / 60,
-  playerSpeed: 4.2, playerAccel: 22, playerMaxHp: 100,
-  hungerSecs: 540, thirstSecs: 360, starveDps: 1.2,
+  /** One tile is about one metre. Walking pace is 1.4 m/s (5 km in an hour), sprinting 2.6 m/s while stamina lasts, sneaking 0.8 m/s. */
+  walkSpeed: 1.4, sprintSpeed: 2.6, sneakSpeed: 0.8, playerSpeed: 2.6, playerAccel: 14, playerMaxHp: 100,
+  staminaSprintSecs: 20, staminaRegenSecs: 12,
+  hungerSecs: 1200, thirstSecs: 900, starveDps: 1.2,
   eat: { canned: 35, water: 40, bandage: 35 },
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
-  speedWander: 0.9, speedInvestigate: 1.8, speedChase: 2.9, crawlerSpeedMul: 0.4,
-  sightDay: 8, sightNight: 5, quietNoise: 1.5, sneakNoise: 2.5, walkNoise: 5, runNoise: 10, windup: 0.35,
+  speedWander: 0.35, speedInvestigate: 0.9, speedChase: 1.8, crawlerSpeedMul: 0.4,
+  sightDay: 14, sightNight: 7, quietNoise: 2, sneakNoise: 3, walkNoise: 6, runNoise: 14, windup: 0.35,
   barricadeHp: 14, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
-  genFuelSecs: 150, genNoiseR: 16, genNoiseEvery: 5, genLightR: 7,
-  carSpeed: 8, carBurn: 1, carFuelCan: 60, carStartFuel: 45, carNoiseR: 26, carNoiseEvery: 0.6, carHitSpeed: 3, carRadius: 0.45, carCount: 3,
-  zombieStart: 26, zombieCap: 34, respawnSecs: 15, dayLength: 240, activeRadius: 40, seedRadius: 3,
+  genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
+  carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carHitSpeed: 4, carRadius: 1.0, carCount: 3,
+  zombieStart: 26, zombieCap: 60, respawnSecs: 20, dayLength: 2880, activeRadius: 96, seedRadius: 2,
 };
+
+/** Player speed in tiles per second for a stick/keyboard magnitude 0..1: sneak band, walk band, then a ramp up to sprint. */
+export function speedFor(mag: number): number {
+  if (mag <= 0) return 0;
+  if (mag < 0.45) return (mag / 0.45) * TUNING.sneakSpeed * 1.0;
+  if (mag < 0.75) return TUNING.sneakSpeed + ((mag - 0.45) / 0.3) * (TUNING.walkSpeed - TUNING.sneakSpeed);
+  return TUNING.walkSpeed + ((mag - 0.75) / 0.25) * (TUNING.sprintSpeed - TUNING.walkSpeed);
+}
+

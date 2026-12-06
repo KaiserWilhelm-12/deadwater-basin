@@ -1,12 +1,12 @@
 import { Container, Graphics } from 'pixi.js';
 import { worldToScreen } from './sim/iso';
+import { shade } from './palette';
 import { TUNING } from './sim/items';
 import { insideBuilding } from './sim/map';
 import { GameState } from './sim/state';
 import type { Interp } from './interp';
 import type { Building } from './sim/map';
 
-const CAR_SCALE = 1.5; // cars are bigger than a tile's footprint on screen so they read as vehicles
 type Roof = { b: Building; g: Graphics };
 
 /** Procedural (Graphics) drawings of the things the player builds and drives: barricaded doors, generators, cars. No atlases, so no extra texture memory. */
@@ -41,7 +41,9 @@ export class BaseLayer {
     }
     for (const [c, g] of this.sync(this.cars, s.cars, drawCar)) {
       const cp = ip.at(`c${c.id}`, c), sp = worldToScreen(cp.x, cp.y); g.position.set(sp.x, sp.y); g.zIndex = cp.x + cp.y;
-      const sx = c.fx - c.fy; g.scale.set(sx < -0.05 ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); // the body is drawn facing screen-right/down; mirror for the other way
+      const l = Math.hypot(c.fx, c.fy) || 1, hx = c.fx / l, hy = c.fy / l;
+      const head = Math.atan2(hy, hx), last = (g as unknown as { _h?: number })._h;
+      if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(1) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // redraw the oriented body only when it turns
       g.getChildAt(0).visible = s.player.driving === c.id && c.speed > 0.3; // headlight pool while moving
     }
   }
@@ -68,12 +70,27 @@ function drawGenerator(): Graphics {
 
 function drawCar(): Graphics {
   const g = new Graphics();
-  const lights = new Graphics().ellipse(34, 4, 30, 12).fill({ color: 0xffe9a8, alpha: 0.22 }); lights.visible = false;
-  g.addChild(lights);
-  g.poly([-26, 4, 0, 18, 26, 4, 0, -10]).fill(0x37506b);              // roof/hood plan
-  g.poly([-26, 4, 0, 18, 0, 28, -26, 14]).fill(0x2a3d52);             // left side
-  g.poly([26, 4, 0, 18, 0, 28, 26, 14]).fill(0x1f2e3f);               // right side
-  g.poly([-14, 3, 0, 10, 14, 3, 0, -4]).fill(0x8fb2c6);               // windscreen/cabin glass
-  g.circle(-18, 15, 4).fill(0x111111); g.circle(18, 15, 4).fill(0x111111);
+  const lights = new Graphics().ellipse(0, 0, 60, 24).fill({ color: 0xffe9a8, alpha: 0.2 }); lights.visible = false;
+  g.addChild(lights, new Graphics());
   return g;
+}
+
+const CAR_COLS = [0x37506b, 0x6b3a30, 0x4c5a48, 0x5d5a52];
+/** A 4.6 x 1.9 m car as an oriented box in world space, projected to iso: visible side faces sorted back to front, then the roof and the glass. */
+function paintCar(g: Graphics, fx: number, fy: number, id: number) {
+  g.clear();
+  const L = 2.3, W = 0.95, H = 24, vx = -fy, vy = fx, col = CAR_COLS[id % CAR_COLS.length];
+  const P = (a: number, b: number, lift: number) => { const q = worldToScreen(fx * a + vx * b, fy * a + vy * b); return [q.x, q.y - lift]; };
+  g.ellipse(0, 3, 70, 26).fill({ color: 0x000000, alpha: 0.28 });
+  const c = [[L, W], [L, -W], [-L, -W], [-L, W]] as const;
+  const faces = c.map((p, i) => { const q = c[(i + 1) % 4], mid = P((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0)[1]; return { i, q, mid }; }).sort((a, b) => a.mid - b.mid);
+  for (const f of faces) {
+    const p = c[f.i], nx = (p[0] + f.q[0]) / 2 / L, ny = (p[1] + f.q[1]) / 2 / W, sc = worldToScreen(fx * nx + vx * ny, fy * nx + vy * ny);
+    if (sc.y < 0) continue; // faces turned away from the camera are hidden by the near ones
+    g.poly([P(p[0], p[1], 0), P(f.q[0], f.q[1], 0), P(f.q[0], f.q[1], H), P(p[0], p[1], H)].flat()).fill(shade(col, sc.x > 0 ? 0.62 : 0.85));
+  }
+  g.poly(c.map(([a, b]) => P(a, b, H)).flat()).fill(shade(col, 1.15));
+  g.poly([P(0.9, 0.8, H), P(0.9, -0.8, H), P(0.9, -0.8, H + 6), P(0.9, 0.8, H + 6)].flat()).fill(0x8fb2c6); // windscreen
+  g.poly([P(0.9, 0.8, H + 6), P(0.9, -0.8, H + 6), P(-1.2, -0.8, H + 6), P(-1.2, 0.8, H + 6)].flat()).fill(shade(col, 0.9)); // cabin roof
+  g.poly([P(-1.2, 0.8, H), P(-1.2, -0.8, H), P(-1.2, -0.8, H + 6), P(-1.2, 0.8, H + 6)].flat()).fill(0x6f8fa0);
 }

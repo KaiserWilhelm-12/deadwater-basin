@@ -27,7 +27,7 @@ const USABLE: [ItemId, string][] = [['canned', '1'], ['water', '2'], ['bandage',
 /** Zoomable, pannable regional map: terrain image, labels, the player, and only the chunks already visited are bright. */
 function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const view = useRef({ zoom: 2.2, cx: 0, cy: 0, init: false });
+  const view = useRef({ zoom: 0.22, cx: 0, cy: 0, init: false });
   useEffect(() => {
     const cv = ref.current!, ctx = cv.getContext('2d')!;
     const v = view.current;
@@ -40,17 +40,17 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
       ctx.imageSmoothingEnabled = false;
       const z = v.zoom, ox = W / 2 - v.cx * z, oy = H / 2 - v.cy * z;
       ctx.drawImage(info.img, ox, oy, info.size * z, info.size * z);
-      const cpr = Math.ceil(info.size / 16), seen = info.seen();
+      const cpr = info.size / 32, seen = info.seen();
       ctx.fillStyle = 'rgba(8,12,10,0.72)';
-      for (let cy = 0; cy < cpr; cy++) for (let cx = 0; cx < cpr; cx++) if (!seen[cy * cpr + cx]) ctx.fillRect(ox + cx * 16 * z, oy + cy * 16 * z, 16 * z + 0.5, 16 * z + 0.5);
+      for (let cy = 0; cy < cpr; cy++) for (let cx = 0; cx < cpr; cx++) if (!seen[cy * cpr + cx]) ctx.fillRect(ox + cx * 32 * z, oy + cy * 32 * z, 32 * z + 0.5, 32 * z + 0.5);
       ctx.strokeStyle = 'rgba(230,240,235,0.16)'; ctx.fillStyle = 'rgba(230,240,235,0.5)'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
-      for (let k = 0; k <= info.size / 32; k++) { // 250 m sector grid, columns A.. and rows 1..
-        ctx.beginPath(); ctx.moveTo(ox + k * 32 * z, oy); ctx.lineTo(ox + k * 32 * z, oy + info.size * z); ctx.moveTo(ox, oy + k * 32 * z); ctx.lineTo(ox + info.size * z, oy + k * 32 * z); ctx.stroke();
-        if (z >= 1.4 && k < info.size / 32) { ctx.fillText(String.fromCharCode(65 + k), ox + k * 32 * z + 3, Math.max(12, oy + 11)); ctx.fillText(String(k + 1), Math.max(3, ox + 3), oy + k * 32 * z + 12); }
+      for (let k = 0; k <= info.size / 256; k++) { // 250 m sector grid, columns A.. and rows 1..
+        ctx.beginPath(); ctx.moveTo(ox + k * 256 * z, oy); ctx.lineTo(ox + k * 256 * z, oy + info.size * z); ctx.moveTo(ox, oy + k * 256 * z); ctx.lineTo(ox + info.size * z, oy + k * 256 * z); ctx.stroke();
+        if (k < info.size / 256) { ctx.fillText(String.fromCharCode(65 + k), ox + k * 256 * z + 3, Math.max(12, oy + 11)); ctx.fillText(String(k + 1), Math.max(3, ox + 3), oy + k * 256 * z + 12); }
       }
       ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
       for (const p of info.places) {
-        if (p.kind !== 'town' && z < 2) continue;
+        if (p.kind !== 'town' && z < 0.4) continue;
         const x = ox + p.x * z, y = oy + p.y * z;
         ctx.fillStyle = p.kind === 'town' ? '#f2e6b8' : p.kind === 'water' ? '#8fc3e6' : '#cfd8d3';
         ctx.fillText(p.name, x, y); }
@@ -58,7 +58,7 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
       const pl = info.player(), px = ox + pl.x * z, py = oy + pl.y * z;
       ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill();
       ctx.strokeStyle = '#e6c24a'; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + pl.fx * 14, py + pl.fy * 14); ctx.stroke();
-      ctx.fillStyle = '#9ad'; for (const c of info.cars()) { const cxp = Math.floor(c.x / 16), cyp = Math.floor(c.y / 16); if (seen[cyp * cpr + cxp]) ctx.fillRect(ox + c.x * z - 2, oy + c.y * z - 2, 4, 4); }
+      ctx.fillStyle = '#9ad'; for (const c of info.cars()) { const cxp = Math.floor(c.x / 32), cyp = Math.floor(c.y / 32); if (seen[cyp * cpr + cxp]) ctx.fillRect(ox + c.x * z - 2, oy + c.y * z - 2, 4, 4); }
       raf = requestAnimationFrame(draw);
     };
     draw();
@@ -66,11 +66,11 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
     const move = (e: PointerEvent) => {
       if (!pts.has(e.pointerId)) return;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) v.zoom = Math.min(8, Math.max(0.9, v.zoom * (d / pinch))); pinch = d; drag = null; }
+      if (pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) v.zoom = Math.min(3, Math.max(0.12, v.zoom * (d / pinch))); pinch = d; drag = null; }
       else if (drag) { v.cx -= (e.clientX - drag.x) / v.zoom; v.cy -= (e.clientY - drag.y) / v.zoom; drag = { x: e.clientX, y: e.clientY }; }
     };
     const up = (e: PointerEvent) => { pts.delete(e.pointerId); pinch = 0; drag = pts.size === 1 ? { ...[...pts.values()][0] } : null; };
-    const wheel = (e: WheelEvent) => { e.preventDefault(); v.zoom = Math.min(8, Math.max(0.9, v.zoom * Math.exp(-e.deltaY * 0.002))); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); v.zoom = Math.min(3, Math.max(0.12, v.zoom * Math.exp(-e.deltaY * 0.002))); };
     cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('wheel', wheel, { passive: false });
     return () => { cancelAnimationFrame(raf); cv.removeEventListener('pointerdown', down); cv.removeEventListener('pointermove', move); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); cv.removeEventListener('wheel', wheel); };
   }, [info]);
@@ -99,6 +99,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
     <div style={{ ...mono, position: 'fixed', inset: 0, pointerEvents: 'none' }}>
       <div style={{ position: 'absolute', top: SAFE.top, left: SAFE.left }}>
         <Bar label="Health" v={hud.hp} color="#c4443a" />
+        <Bar label="Stamina" v={hud.stamina * 100} color="#8bc34a" />
         <Bar label="Food" v={hud.hunger} color="#c79a3a" />
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
         <div>Day {hud.day} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
@@ -145,7 +146,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         </div>
       )}
       {!touchOnly && <div style={{ position: 'absolute', left: SAFE.left, bottom: 8, opacity: 0.7 }}>
-        WASD/arrows move | M mute | Shift sneak | Space or click attack | E loot | 1-3 use | Q weapon | C craft | N map | wheel zoom
+        WASD/arrows walk | Shift sprint | X sneak | M mute | Space or click attack | E loot | 1-3 use | Q weapon | C craft | N map | wheel zoom
       </div>}
       {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}
       {hud.dead && (

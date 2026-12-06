@@ -1,6 +1,6 @@
 import type { Vec } from './sim/iso';
 
-export const ZOOM_MIN = 0.65;
+export const ZOOM_MIN = 0.4;
 export const ZOOM_MAX = 1.75;
 const STICK_RADIUS = 60;
 const SNEAK_SCALE = 0.4;
@@ -11,7 +11,7 @@ export class Input {
   stick: Vec = { x: 0, y: 0 };
   /** Joystick visual state (screen px) for the renderer. */
   stickView: { active: boolean; origin: Vec; knob: Vec } = { active: false, origin: { x: 0, y: 0 }, knob: { x: 0, y: 0 } };
-  zoom = 1;
+  zoom = 0.8;
   private stickId: number | null = null;
   private pointers = new Map<number, Vec>();
   private pinchDist = 0;
@@ -35,7 +35,7 @@ export class Input {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-      if (!e.repeat) this.onKey(k);
+      if (!e.repeat) { if (k === 'x') this.sneakTouch = !this.sneakTouch; this.onKey(k); }
       this.keys.add(k);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
@@ -46,7 +46,7 @@ export class Input {
     const k = this.keys;
     const kx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
     const ky = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
-    if (kx || ky) { const l = Math.hypot(kx, ky) * (k.has('shift') ? 2.5 : 1); return { x: kx / l, y: ky / l }; } // Shift = sneak (half speed, quieter)
+    if (kx || ky) { const l = Math.hypot(kx, ky), m = k.has('shift') ? 1 : this.sneakTouch ? 0.3 : 0.6; return { x: (kx / l) * m, y: (ky / l) * m }; } // keys walk; Shift sprints; X (or the SNEAK button) creeps
     return this.sneakTouch ? { x: this.stick.x * SNEAK_SCALE, y: this.stick.y * SNEAK_SCALE } : this.stick;
   }
 

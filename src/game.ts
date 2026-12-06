@@ -4,7 +4,8 @@ import { Input } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId } from './sim/items';
 import { buildingAtTile, GameMap, generateMap, insideBuilding } from './sim/map';
-import { rasterizeRegion, RegionData } from './sim/region';
+import type { RegionData } from './sim/region';
+import { RegionWorld } from './sim/worldgen';
 import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { createState, deserialize, GameState, repairPositions, serialize } from './sim/state';
@@ -26,7 +27,7 @@ const SAVE_KEY = 'deadwater.save.v1';
 const QUALITY_KEY = 'deadwater.quality';
 
 export interface Hud {
-  hp: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
+  hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
   place: string; attribution: string;
@@ -41,11 +42,11 @@ export interface Controller {
 
 /** The nearest named place within reach, for the location readout. */
 function placeName(m: GameMap, x: number, y: number): string {
-  const sector = m.id ? `${String.fromCharCode(65 + Math.min(19, Math.floor(x / 32)))}${Math.min(20, Math.floor(y / 32) + 1)}` : '';
+  const sector = m.id ? `${String.fromCharCode(65 + Math.min(19, Math.floor(x / 256)))}${Math.min(20, Math.floor(y / 256) + 1)}` : '';
   let best = '', bd = 26;
   for (const p of m.places ?? []) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p.name; } }
-  const bi = buildingAtTile(m, x, y);
-  if (bi >= 0 && m.buildings[bi].name) return `${sector} · ${m.buildings[bi].name}${best ? ` · ${best}` : ''}`;
+  const bld = buildingAtTile(m, x, y);
+  if (bld?.name) return `${sector} · ${bld.name}${best ? ` · ${best}` : ''}`;
   return sector ? `${sector} · ${best}` : best;
 }
 
@@ -62,14 +63,14 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   host.appendChild(app.canvas);
 
   const qp = new URLSearchParams(location.search);
-  let map: GameMap;
+  let map: GameMap, rw: RegionWorld | null = null;
   if (qp.get('map') === 'town') map = generateMap();
   else {
     let data: RegionData = FRONT_RANGE_SEED;
     try { const r = await fetch(`${import.meta.env.BASE_URL}region/front-range.json`); if (r.ok) data = (await r.json()) as RegionData; } catch { /* no imported extract: the hand-authored sketch is used */ }
-    map = rasterizeRegion(data);
+    rw = new RegionWorld(data); map = rw.asMap();
   }
-  const mapImg = buildMapImage(map);
+  const mapImg = rw ? buildMapImage(rw) : document.createElement('canvas');
   const tex: GroundTex = {};
   await loadCharAtlases(INFECTED_ATLASES);
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
@@ -100,6 +101,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   applyBarricades(s, map);
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
+  if (import.meta.env.DEV) (window as unknown as { __dwm: GameMap }).__dwm = map;
   if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
   await loadCharAtlases(survivorAtlases(lookOf()));
@@ -112,12 +114,12 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
   { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
-  let lookX = 0, lookY = 0;
+  let lookX = 0, lookY = 0, carZ = 1;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
-  const save = () => { if (s.dead) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, serialize(s)); };
+  const save = () => { if (s.dead) localStorage.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); localStorage.setItem(SAVE_KEY, serialize(s)); } };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
@@ -214,15 +216,17 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const va = worldToScreen(p.vx ?? 0, p.vy ?? 0), kl = 1 - Math.exp(-4 * frameDt);
     lookX += (va.x * 0.22 - lookX) * kl; lookY += (va.y * 0.22 - lookY) * kl;
     cam = { x: cam.x + (sp.x + lookX - cam.x) * k, y: cam.y + (sp.y + lookY - cam.y) * k };
-    world.scale.set(input.zoom);
+    const carTarget = p.driving ? 1 - 0.4 * Math.min(1, Math.abs(s.cars.find((c) => c.id === p.driving)?.speed ?? 0) / TUNING.carSpeed) : 1; // a fast car pulls the camera back so you see the road ahead
+    carZ += (carTarget - carZ) * (1 - Math.exp(-2 * frameDt));
+    world.scale.set(input.zoom * carZ);
     { // stream chunks around the camera: tiles covered by the screen, plus a margin
-      const ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / input.zoom / 64 + app.screen.height / 2 / input.zoom / 32 + 2;
+      const zz = input.zoom * carZ, ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
       const tc0 = performance.now(), n0 = cw.loaded;
       cw.update(ct.x, ct.y, a, 1);
       if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
-    world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom), snap(app.screen.height / 2 - cam.y * input.zoom));
+    world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom * carZ), snap(app.screen.height / 2 - cam.y * input.zoom * carZ));
 
     night.clear();
     const dk = darkness(s);
@@ -246,7 +250,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if (hudAcc >= 0.1) {
       hudAcc = 0;
       onHud({
-        hp: p.hp, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
+        hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '',
       });
     }

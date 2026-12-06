@@ -1,10 +1,10 @@
 import { Container, Graphics, Texture } from 'pixi.js';
 import { hash2, PAL, shade } from './palette';
 import { TILE_H, TILE_W, worldToScreen } from './sim/iso';
-import { Building, buildingAtTile, GameMap, Prop, Tile } from './sim/map';
+import { Building, buildingAtTile, GameMap, Prop, Tile, tileAt } from './sim/map';
 import { buildProps } from './props';
 
-export const WALL_H = 44;
+export const WALL_H = 72;
 export const CHUNK = 16;
 export interface Window { x: number; y: number; lit: boolean }
 export type GroundTex = Partial<Record<'asphalt' | 'moss' | 'gravel' | 'water', Texture>>;
@@ -47,7 +47,7 @@ export class ChunkWorld {
   constructor(private map: GameMap, private tex: GroundTex = {}) {
     this.objects.sortableChildren = true;
     this.cpr = Math.ceil(map.size / CHUNK);
-    this.byChunk = Array.from({ length: this.cpr * this.cpr }, () => []);
+    this.byChunk = map.src ? [] : Array.from({ length: this.cpr * this.cpr }, () => []);
     for (const p of map.props) this.byChunk[Math.floor(p.y / CHUNK) * this.cpr + Math.floor(p.x / CHUNK)]?.push(p);
   }
 
@@ -72,8 +72,8 @@ export class ChunkWorld {
   }
 
   private build(cx: number, cy: number) {
-    const map = this.map, tex = this.tex, { size, tiles } = map, key = cy * this.cpr + cx;
-    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? Tile.Wall : (tiles[y * size + x] as Tile));
+    const map = this.map, tex = this.tex, { size } = map, key = cy * this.cpr + cx;
+    const at = (x: number, y: number) => tileAt(map, x, y);
     const ground = new Graphics(), walls = new Map<number, Graphics>(), windows: Window[] = [];
     const tx0 = cx * CHUNK, ty0 = cy * CHUNK, tx1 = Math.min(size, tx0 + CHUNK), ty1 = Math.min(size, ty0 + CHUNK);
     for (let ty = ty0; ty < ty1; ty++)
@@ -81,7 +81,7 @@ export class ChunkWorld {
         const t = at(tx, ty), s = worldToScreen(tx, ty), j = 0.92 + hash2(tx, ty) * 0.16;
         const isRoad = t === Tile.Road;
         const nearRoad = at(tx + 1, ty) === Tile.Road || at(tx - 1, ty) === Tile.Road || at(tx, ty + 1) === Tile.Road || at(tx, ty - 1) === Tile.Road;
-        const bio = map.biome ? map.biome[ty * size + tx] : 0;
+        const bio = map.src ? map.src.biomeAt(tx, ty) : map.biome ? map.biome[ty * size + tx] : 0;
         let col: number;
         if (isRoad) col = shade(PAL.road, j);
         else if (t === Tile.Water) col = shade(PAL.water, j);
@@ -93,7 +93,7 @@ export class ChunkWorld {
         if (grain && t !== Tile.Wall) diamond(ground, s.x, s.y).fill({ texture: grain, textureSpace: 'global', alpha: 0.38 });
         if (isRoad) { // centre-line dashes
           let dx = 0, dy = 0;
-          if (map.dash) { const d = map.dash[ty * size + tx]; if (d === 1) dx = 1; else if (d === 2) dy = 1; }
+          if (map.src || map.dash) { const d = map.src ? map.src.dashAt(tx, ty) : map.dash![ty * size + tx]; if (d === 1) dx = 1; else if (d === 2) dy = 1; }
           else if ((tx % 16 === 8) !== (ty % 16 === 8) && (tx % 16 === 8 ? ty : tx) % 2 === 0) { dx = tx % 16 === 8 ? 0 : 1; dy = tx % 16 === 8 ? 1 : 0; }
           if (dx || dy) {
             const a = worldToScreen(tx + 0.5 - dx * 0.3 - dy * 0.03, ty + 0.5 - dy * 0.3 - dx * 0.03), b = worldToScreen(tx + 0.5 + dx * 0.3 + dy * 0.03, ty + 0.5 + dy * 0.3 + dx * 0.03);
@@ -106,11 +106,11 @@ export class ChunkWorld {
           ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x000000, alpha: 0.18, width: 1 });
         }
         if (t === Tile.Wall) {
-          const bi = buildingAtTile(map, tx, ty), b = bi >= 0 ? map.buildings[bi] : null, d = tx + ty;
+          const b = buildingAtTile(map, tx, ty) ?? null, bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
           let w = walls.get(d);
           if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); }
           const x = s.x, y = s.y - WALL_H;
-          const cedar = b ? PAL.cedar[bi % 3] : PAL.basalt;
+          const cedar = b ? PAL.cedar[Math.abs(bi) % 3] : PAL.basalt;
           const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
           w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x - TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(lf);
           w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x + TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(rf);
@@ -123,7 +123,7 @@ export class ChunkWorld {
           if (b) {
             const door = b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4;
             for (const [face, ex, ey] of [['L', 0, 1], ['R', 1, 0]] as const) {
-              if (door || buildingAtTile(map, tx + ex, ty + ey) === bi) continue;
+              if (door || buildingAtTile(map, tx + ex, ty + ey) === b) continue;
               if (hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.45) continue;
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
               w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35, 0.72)).fill(lit ? PAL.windowLit : PAL.window);
@@ -133,7 +133,7 @@ export class ChunkWorld {
           }
         }
       }
-    const props = this.byChunk[key] ?? [], lamps: { x: number; y: number }[] = [], puddles: Prop[] = [];
+    const props = map.src ? map.src.propsIn(cx, cy) : this.byChunk[key] ?? [], lamps: { x: number; y: number }[] = [], puddles: Prop[] = [];
     for (const p of props) {
       const s = worldToScreen(p.x, p.y);
       if (p.kind === 'puddle') {
@@ -148,8 +148,9 @@ export class ChunkWorld {
       } else if (p.kind === 'lamp') lamps.push({ x: p.x, y: p.y });
     }
     const roofs: Roof[] = [];
-    map.buildings.forEach((b, i) => {
-      if (Math.floor(b.x / CHUNK) !== cx || Math.floor(b.y / CHUNK) !== cy) return;
+    const own = map.src ? map.src.ownBuildingsIn(cx, cy) : map.buildings.filter((b) => Math.floor(b.x / CHUNK) === cx && Math.floor(b.y / CHUNK) === cy);
+    own.forEach((b) => {
+      const i = Math.abs(b.id ?? b.x * 31 + b.y);
       const g = new Graphics();
       const pt = (x: number, y: number) => { const s = worldToScreen(x, y); return [s.x, s.y - WALL_H]; };
       const base = PAL.roofs[i % 3];

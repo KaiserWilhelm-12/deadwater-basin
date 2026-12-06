@@ -1,8 +1,8 @@
-import { ITEM_NAMES, ItemId, TUNING, WEAPONS, WeaponId } from './items';
+import { ITEM_NAMES, ItemId, speedFor, TUNING, WEAPONS, WeaponId } from './items';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
 import { interactBase, tickBase, useWorldItem } from './base';
-import { freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
+import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 
 export interface StepInput {
@@ -74,7 +74,7 @@ function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
     if (!c.looted && d <= bd) { best = c; bd = d; }
   }
   if (!best) { interactBase(s, m, ev); return; }
-  best.looted = true;
+  best.looted = true; (s.looted ??= {})[best.id] = 1;
   for (const [id, n] of Object.entries(best.items) as [ItemId, number][]) addItem(s, id, n);
   ev.push({ t: 'loot', items: best.items });
 }
@@ -93,10 +93,13 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;
   if (Math.hypot(p.vx, p.vy) < 0.01 && !tx && !ty) { p.vx = 0; p.vy = 0; }
-  if (!driving && (p.vx || p.vy)) {
-    const n = moveWithCollision(m, p.x, p.y, p.vx * TUNING.playerSpeed * dt, p.vy * TUNING.playerSpeed * dt);
+  const vm = Math.hypot(p.vx, p.vy), st = p.stamina ?? 1;
+  if (!driving && vm > 0) {
+    const sp = speedFor(vm > 0.8 && st <= 0.01 ? 0.75 : vm) / vm; // out of stamina: no sprinting
+    const n = moveWithCollision(m, p.x, p.y, p.vx * sp * dt, p.vy * sp * dt);
     p.x = n.x; p.y = n.y;
   }
+  p.stamina = !driving && vm > 0.8 && st > 0 ? Math.max(0, st - dt / TUNING.staminaSprintSecs) : Math.min(1, st + dt / (vm > 0.3 ? TUNING.staminaRegenSecs * 2 : TUNING.staminaRegenSecs));
   if (!driving && mag > 0.05) { p.fx = input.mx / mag; p.fy = input.my / mag; }
   if (input.attack && !p.driving) doAttack(s, m, ev);
   if (input.interact) doInteract(s, m, ev);
@@ -109,8 +112,9 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
     s.seedT = (s.seedT ?? 0) - dt;
     if (s.seedT <= 0) {
       s.seedT = 0.5; seedAround(s, m);
-      const cpr = Math.ceil(m.size / 16), pcx = Math.floor(p.x / 16), pcy = Math.floor(p.y / 16), seen = (s.seen ??= {});
-      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (pcx + dx >= 0 && pcy + dy >= 0 && pcx + dx < cpr && pcy + dy < cpr) seen[(pcy + dy) * cpr + pcx + dx] = 1;
+      if (++s.cullN >= 10) { s.cullN = 0; cullFar(s); }
+      const cpr = m.size >> 5, pcx = Math.floor(p.x / 32), pcy = Math.floor(p.y / 32), seen = (s.seen ??= {}); // map fog: 32-tile cells within ~100 m
+      for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (pcx + dx >= 0 && pcy + dy >= 0 && pcx + dx < cpr && pcy + dy < cpr) seen[(pcy + dy) * cpr + pcx + dx] = 1;
     }
   }
   const act2 = TUNING.activeRadius * TUNING.activeRadius;
@@ -123,8 +127,8 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   s.spawnT += dt;
   if (s.spawnT >= TUNING.respawnSecs) {
     s.spawnT = 0;
-    let near = 0; for (const z of s.zombies) if (!m.id || Math.abs(z.x - p.x) < 40 && Math.abs(z.y - p.y) < 40) near++;
-    if (near < TUNING.zombieCap) { const f = freeSpot(s, m, 22, true); if (f) spawnZombie(s, f.x, f.y); }
+    let near = 0; for (const z of s.zombies) if (!m.id || Math.abs(z.x - p.x) < 96 && Math.abs(z.y - p.y) < 96) near++;
+    if (near < TUNING.zombieCap) { const f = freeSpot(s, m, m.id ? 45 : 22, true); if (f) spawnZombie(s, f.x, f.y); }
   }
 
   if (p.hp <= 0) { p.hp = 0; s.dead = true; ev.push({ t: 'death' }); }

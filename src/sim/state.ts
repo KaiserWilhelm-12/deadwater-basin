@@ -1,5 +1,7 @@
 import { ItemId, LOOT_BY_KIND, LOOT_TABLE, TUNING, WeaponId } from './items';
 import { buildingAtTile, GameMap, isBlocked, nearestFree, Tile, tileAt } from './map';
+import { CH, CPR } from './worldgen';
+import type { RegionWorld } from './worldgen';
 import { losClear } from './path';
 import { rand, randInt } from './rng';
 import { placeCars, resetDoors } from './base';
@@ -25,6 +27,8 @@ export interface Player {
   driving: number;
   /** Smoothed move input (units of full speed): a short ramp up and down instead of an instant start and stop. */
   vx?: number; vy?: number;
+  /** 0..1: sprinting drains it, resting refills it. */
+  stamina?: number;
 }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;
@@ -33,9 +37,11 @@ export interface GameState {
   barricades: Barricade[]; generators: Generator[]; cars: Car[];
   /** Region maps: id of the map this save belongs to, and the chunks already populated (containers, infected, cars are made when the player first nears a chunk). */
   map: string; seeded: Record<string, 1>;
+  /** Ids of crates already emptied, cars already placed per chunk, and the player's tile edits (barricades, walls) from the lazy world. */
+  looted?: Record<string, 1>; carsDone: Record<string, 1>; edits?: Record<number, number[]>;
   /** Chunks the player has been close to (the regional map shows only these). */
   seen?: Record<string, 1>;
-  seedT?: number;
+  seedT?: number; cullN: number;
 }
 
 export type GameEvent =
@@ -51,10 +57,9 @@ export type GameEvent =
   | { t: 'death' };
 
 export const SAVE_VERSION = 2;
-export const CHUNK_TILES = 16;
 export const START = { x: 8.5, y: 9.5 };
 
-function rollLoot(s: GameState, kind?: string): Partial<Record<ItemId, number>> {
+function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
   const items: Partial<Record<ItemId, number>> = {};
   const table = (kind && LOOT_BY_KIND[kind]) || LOOT_TABLE;
   const total = table.reduce((a, r) => a + r[1], 0);
@@ -71,7 +76,7 @@ function rollLoot(s: GameState, kind?: string): Partial<Record<ItemId, number>> 
 export function freeSpot(s: GameState, m: GameMap, minDist: number, hidden: boolean): Vec | null {
   for (let i = 0; i < 60; i++) {
     let x: number, y: number;
-    if (m.id) { const a = rand(s) * Math.PI * 2, r = minDist + rand(s) * 12; x = Math.floor(s.player.x + Math.cos(a) * r) + 0.5; y = Math.floor(s.player.y + Math.sin(a) * r) + 0.5; } // region: near the player, not anywhere on the map
+    if (m.id) { const a = rand(s) * Math.PI * 2, r = minDist + rand(s) * 20; x = Math.floor(s.player.x + Math.cos(a) * r) + 0.5; y = Math.floor(s.player.y + Math.sin(a) * r) + 0.5; } // region: near the player, not anywhere on the map
     else { x = Math.floor(rand(s) * m.size) + 0.5; y = Math.floor(rand(s) * m.size) + 0.5; }
     if (isBlocked(m, x, y) || Math.hypot(x - s.player.x, y - s.player.y) < minDist) continue;
     if (hidden && losClear(m, x, y, s.player.x, s.player.y)) continue;
@@ -87,50 +92,59 @@ export function spawnZombie(s: GameState, x: number, y: number) {
   });
 }
 
-const chunkBuildings = new WeakMap<GameMap, Map<number, number[]>>();
-function buildingsOfChunk(m: GameMap, cx: number, cy: number): number[] {
-  let idx = chunkBuildings.get(m);
-  if (!idx) {
-    idx = new Map(); const cpr = Math.ceil(m.size / CHUNK_TILES);
-    m.buildings.forEach((b, i) => { const k = Math.floor(b.y / CHUNK_TILES) * cpr + Math.floor(b.x / CHUNK_TILES); (idx!.get(k) ?? idx!.set(k, []).get(k)!).push(i); });
-    chunkBuildings.set(m, idx);
-  }
-  return idx.get(cy * Math.ceil(m.size / CHUNK_TILES) + cx) ?? [];
-}
+/** Zombies per 64x64 chunk by zone (urban 60 per sector down to 4 in open country). */
+const DENSITY: Record<number, number> = { 0: 0.25, 1: 3.7, 2: 1.5, 3: 1, 4: 0.15, 5: 0.1, 6: 0.1, 7: 0.5, 8: 0.25 };
+const cullAt = 320;
 
-/** Populate one chunk the first time the player comes near: loot in its buildings, a few infected (more in hospitals and police stations), a parked car. */
+/** Populate one 64-tile chunk the first time the player comes near: loot in its buildings (stable ids, so a looted crate stays looted), infected, one parked car. */
 export function seedChunk(s: GameState, m: GameMap, cx: number, cy: number) {
-  const cpr = Math.ceil(m.size / CHUNK_TILES), key = cy * cpr + cx;
-  if (s.seeded[key] || cx < 0 || cy < 0 || cx >= cpr || cy >= cpr) return;
+  const world = m.src as unknown as RegionWorld | undefined;
+  if (!world || cx < 0 || cy < 0 || cx >= CPR || cy >= CPR) return;
+  const key = cy * CPR + cx;
+  if (s.seeded[key]) return;
   s.seeded[key] = 1;
-  for (const bi of buildingsOfChunk(m, cx, cy)) {
-    const b = m.buildings[bi], n = b.kind === 'house' || b.kind === 'shop' || b.kind === 'cabin' ? randInt(s, 2, 3) : Math.max(3, Math.min(12, Math.round((b.w * b.h) / 14)));
-    const used = new Set<string>();
-    for (let k = 0; k < n * 2 && used.size < n; k++) {
-      const x = b.x + randInt(s, 1, b.w - 2), y = b.y + randInt(s, 1, b.h - 2);
-      if (used.has(`${x},${y}`) || tileAt(m, x, y) !== Tile.Floor) continue;
-      used.add(`${x},${y}`);
-      s.containers.push({ id: s.nextId++, x: x + 0.5, y: y + 0.5, looted: false, items: rollLoot(s, b.kind) });
+  const chunk = world.get(cx, cy), local = { rng: Math.imul(key + 1, 2654435761) ^ 0x5bd1e995 }; // loot is a function of the place, not of when you arrive
+  for (const b of chunk.own) {
+    const n = b.kind === 'house' || b.kind === 'cabin' || b.kind === 'farm' ? randInt(local, 3, 5) : Math.max(4, Math.min(24, Math.round((b.w * b.h) / 60)));
+    const used = new Set<number>();
+    for (let k = 0; k < n * 3 && used.size < n; k++) {
+      const x = b.x + randInt(local, 1, b.w - 2), y = b.y + randInt(local, 1, b.h - 2), slot = used.size;
+      if (tileAt(m, x, y) !== Tile.Floor || used.has(y * 4096 + x)) continue;
+      used.add(y * 4096 + x);
+      const id = 1e9 + (b.id ?? 0) * 32 + slot, items = rollLoot(local, b.kind);
+      if (s.containers.some((c) => c.id === id)) continue;
+      s.containers.push({ id, x: x + 0.5, y: y + 0.5, looted: !!s.looted?.[id], items: s.looted?.[id] ? {} : items });
     }
-    const risky = b.kind === 'hospital' || b.kind === 'police' || b.kind === 'mall' || b.kind === 'stadium';
-    for (let k = risky ? randInt(s, 2, 4) : rand(s) < 0.14 ? 1 : 0; k > 0; k--) { const x = b.x + randInt(s, 1, b.w - 2) + 0.5, y = b.y + randInt(s, 1, b.h - 2) + 0.5; if (!isBlocked(m, x, y)) spawnZombie(s, x, y); }
+    const risky = b.kind === 'hospital' || b.kind === 'police' || b.kind === 'mall' || b.kind === 'stadium' || b.kind === 'terminal';
+    for (let k = risky ? randInt(s, 3, 6) : rand(s) < 0.14 ? 1 : 0; k > 0; k--) { const x = b.x + randInt(s, 1, b.w - 2) + 0.5, y = b.y + randInt(s, 1, b.h - 2) + 0.5; if (!isBlocked(m, x, y)) spawnZombie(s, x, y); }
   }
-  for (let k = randInt(s, 0, 2); k > 0; k--) for (let t = 0; t < 12; t++) { // outdoor wanderers, never in view of the start
-    const x = cx * CHUNK_TILES + randInt(s, 0, CHUNK_TILES - 1) + 0.5, y = cy * CHUNK_TILES + randInt(s, 0, CHUNK_TILES - 1) + 0.5;
-    if (!isBlocked(m, x, y) && Math.hypot(x - s.player.x, y - s.player.y) > 14) { spawnZombie(s, x, y); break; }
+  const dens = DENSITY[world.zoneAt(cx * CH + 32, cy * CH + 32)] ?? 0.25;
+  for (let k = Math.floor(dens) + (rand(s) < dens % 1 ? 1 : 0); k > 0; k--) for (let t = 0; t < 12; t++) { // outdoor wanderers
+    const x = cx * CH + randInt(s, 0, CH - 1) + 0.5, y = cy * CH + randInt(s, 0, CH - 1) + 0.5;
+    if (!isBlocked(m, x, y) && Math.hypot(x - s.player.x, y - s.player.y) > 30) { spawnZombie(s, x, y); break; }
   }
-  if (rand(s) < 0.4) for (let t = 0; t < 20; t++) { // a drivable car on a road
-    const x = cx * CHUNK_TILES + randInt(s, 0, CHUNK_TILES - 1), y = cy * CHUNK_TILES + randInt(s, 0, CHUNK_TILES - 1);
-    if (tileAt(m, x, y) === Tile.Road && tileAt(m, x + 1, y) === Tile.Road && tileAt(m, x, y + 1) === Tile.Road && Math.hypot(x - s.player.x, y - s.player.y) > 4) {
-      s.cars.push({ id: s.nextId++, x: x + 0.5, y: y + 0.5, fx: rand(s) < 0.5 ? 1 : 0, fy: 0, fuel: randInt(s, 8, TUNING.carStartFuel), speed: 0, noiseT: 0 }); break;
+  if (!s.carsDone[key]) {
+    s.carsDone[key] = 1;
+    if (rand(s) < 0.5) for (let t = 0; t < 30; t++) { // a drivable car on a road
+      const x = cx * CH + randInt(s, 0, CH - 1), y = cy * CH + randInt(s, 0, CH - 1);
+      if (tileAt(m, x, y) === Tile.Road && tileAt(m, x + 4, y) === Tile.Road && tileAt(m, x, y + 2) === Tile.Road && Math.hypot(x - s.player.x, y - s.player.y) > 8) {
+        s.cars.push({ id: s.nextId++, x: x + 0.5, y: y + 0.5, fx: 1, fy: 0, fuel: randInt(s, 20, TUNING.carStartFuel), speed: 0, noiseT: 0 }); break;
+      }
     }
   }
 }
-/** Seed every chunk within `radius` of the player (region maps only; small maps are seeded whole at creation). */
+/** Seed every chunk within `radius` of the player (region maps only). */
 export function seedAround(s: GameState, m: GameMap, radius = TUNING.seedRadius) {
-  if (!m.id) return;
-  const pcx = Math.floor(s.player.x / CHUNK_TILES), pcy = Math.floor(s.player.y / CHUNK_TILES);
+  if (!m.src) return;
+  const pcx = Math.floor(s.player.x / CH), pcy = Math.floor(s.player.y / CH);
   for (let dy = -radius; dy <= radius; dy++) for (let dx = -radius; dx <= radius; dx++) seedChunk(s, m, pcx + dx, pcy + dy);
+}
+/** Far from the player the world folds back into its description: idle infected and untouched crates are dropped and their chunk can be seeded afresh. Looted crates stay looted (s.looted) and taken cars stay taken. */
+export function cullFar(s: GameState) {
+  const p = s.player, far = (o: { x: number; y: number }) => Math.abs(o.x - p.x) > cullAt || Math.abs(o.y - p.y) > cullAt;
+  const unseed = (o: { x: number; y: number }) => { delete s.seeded[Math.floor(o.y / CH) * CPR + Math.floor(o.x / CH)]; };
+  s.zombies = s.zombies.filter((z) => { if (!far(z) || z.mode === 'chase') return true; unseed(z); return false; });
+  s.containers = s.containers.filter((c) => { if (!far(c)) return true; unseed(c); return false; });
 }
 
 export function createState(m: GameMap, seed: number): GameState {
@@ -138,15 +152,15 @@ export function createState(m: GameMap, seed: number): GameState {
     version: SAVE_VERSION, rng: seed, time: 0.1 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
     player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0 },
     inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [],
-    map: m.id ?? 'town', seeded: {},
+    map: m.id ?? 'town', seeded: {}, looted: {}, carsDone: {}, cullN: 0,
   };
-  if (m.id && m.start) { // region: start on a road, populate the neighbourhood, leave a car nearby
+  if (m.src && m.start) { // region: start on a road, populate the neighbourhood, leave a car nearby
     s.player.x = m.start.x; s.player.y = m.start.y;
     s.player.look = Math.floor(rand(s) * 4);
     resetDoors(m);
-    s.cars.push({ id: s.nextId++, x: m.start.x + 3, y: m.start.y + 0.5, fx: 1, fy: 0, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+    s.cars.push({ id: s.nextId++, x: m.start.x + 6, y: m.start.y + 0.5, fx: 1, fy: 0, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
     seedAround(s, m);
-    s.zombies = s.zombies.filter((z) => Math.hypot(z.x - m.start!.x, z.y - m.start!.y) > 14); // a calm first minute
+    s.zombies = s.zombies.filter((z) => Math.hypot(z.x - m.start!.x, z.y - m.start!.y) > 40); // a calm first minute
     return s;
   }
   s.player.look = Math.floor(rand(s) * 4); // which survivor model
@@ -170,7 +184,7 @@ export function createState(m: GameMap, seed: number): GameState {
   return s;
 }
 
-export const inAnyBuilding = (m: GameMap, x: number, y: number) => buildingAtTile(m, x, y) >= 0;
+export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 
 export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [] });
 
@@ -180,7 +194,7 @@ export function deserialize(json: string | null): GameState | null {
     const s = JSON.parse(json) as GameState;
     if (s.version !== SAVE_VERSION || !s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers) || s.dead) return null;
     s.player.look ??= 0; s.player.driving ??= 0;
-    s.seeded ??= {}; s.map ??= 'town';
+    s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
     s.barricades ??= []; s.generators ??= []; s.cars ??= []; // saves from before base building
     for (const z of s.zombies) z.wind ??= 0; // saves from before the lunge windup existed
     return s;
