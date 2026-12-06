@@ -27,7 +27,7 @@ const USABLE: [ItemId, string][] = [['canned', '1'], ['water', '2'], ['bandage',
 /** Zoomable, pannable regional map: terrain image, labels, the player, and only the chunks already visited are bright. */
 function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const view = useRef({ zoom: 0.22, cx: 0, cy: 0, init: false });
+  const view = useRef({ zoom: 0.15, cx: 0, cy: 0, init: false });
   useEffect(() => {
     const cv = ref.current!, ctx = cv.getContext('2d')!;
     const v = view.current;

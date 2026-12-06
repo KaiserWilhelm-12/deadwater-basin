@@ -9,9 +9,10 @@ export type AreaKind = 'urban' | 'suburb' | 'industrial' | 'forest' | 'mountain'
  */
 export interface RegionData {
   id: string; name: string; attribution: string;
-  /** North-west corner of the playable square, and metres per tile. */
+  /** North-west corner of the playable square, and metres per game tile (5000 / 5120: the square is 5 km). */
   north: number; west: number; tileMeters: number;
   roads: { cls: RoadClass; pts: LL[]; name?: string }[];
+  /** River width in metres. */
   water: { kind: 'river' | 'lake'; pts: LL[]; width?: number }[];
   areas: { kind: AreaKind; poly: LL[] }[];
   pois: { kind: string; name: string; lat: number; lon: number }[];

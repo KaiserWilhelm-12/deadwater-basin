@@ -74,9 +74,9 @@ export function osmToRegion(osm: OsmJson, opts: { id: string; name: string; nort
       seenRoad.add(key);
       continue;
     }
-    if (t.waterway === 'river' || t.waterway === 'canal' || (t.waterway === 'stream' && t.name)) { water.push({ kind: 'river', pts: toLL(g), width: t.waterway === 'river' ? 3 : 2 }); continue; }
+    if (t.waterway === 'river' || t.waterway === 'canal' || (t.waterway === 'stream' && t.name)) { water.push({ kind: 'river', pts: toLL(g), width: t.waterway === 'river' ? 26 : 10 }); continue; }
     const closed = g.length > 3 && g[0].lat === g[g.length - 1].lat && g[0].lon === g[g.length - 1].lon;
-    if (closed && (t.natural === 'water' || t.landuse === 'reservoir')) { if (areaM2(g) > 6 * 64 * 64) water.push({ kind: 'lake', pts: toLL(g) }); continue; }
+    if (closed && (t.natural === 'water' || t.landuse === 'reservoir')) { if (areaM2(g) > 3000) water.push({ kind: 'lake', pts: toLL(g) }); continue; }
     if (closed && (t.natural === 'wood' || t.landuse === 'forest')) { areas.push({ kind: 'forest', poly: toLL(g) }); continue; }
     if (closed && (t.natural === 'bare_rock' || t.natural === 'scree' || t.natural === 'cliff')) { areas.push({ kind: 'mountain', poly: toLL(g) }); continue; }
     if (closed && t.leisure && ['park', 'golf_course', 'nature_reserve', 'pitch'].includes(t.leisure)) { areas.push({ kind: 'park', poly: toLL(g) }); continue; }
@@ -97,6 +97,6 @@ export function osmToRegion(osm: OsmJson, opts: { id: string; name: string; nort
   void seenRoad;
   return {
     id: opts.id, name: opts.name, attribution: '© OpenStreetMap contributors (ODbL). Business names are replaced with generic ones.',
-    north: opts.north, west: opts.west, tileMeters: opts.tileMeters ?? 64, roads, water, areas, pois, places, start: opts.start,
+    north: opts.north, west: opts.west, tileMeters: opts.tileMeters ?? 5000 / 5120, roads, water, areas, pois, places, start: opts.start,
   };
 }

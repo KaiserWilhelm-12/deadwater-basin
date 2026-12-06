@@ -25,7 +25,7 @@ const [sLat, sLon] = T(196, 300);
 
 export const FRONT_RANGE_SEED: RegionData = {
   id: 'front-range', name: 'Front Range: mountains to the airport', attribution: 'Hand-drawn sketch of the Front Range (approximate). Imported map data, when present, is © OpenStreetMap contributors (ODbL).',
-  north: NORTH, west: WEST, tileMeters: TM,
+  north: NORTH, west: WEST, tileMeters: 5000 / 5120,
   start: { lat: sLat, lon: sLon },
   roads: [
     { cls: 'hwy', name: 'Interstate 70', pts: line([4, 292], [60, 296], [120, 300], [196, 304], [260, 300], [330, 296], [420, 290], [500, 270], [560, 240], [620, 215]) },
@@ -51,10 +51,10 @@ export const FRONT_RANGE_SEED: RegionData = {
     { cls: 'hwy', name: 'Runway 25', pts: line([566, 380], [632, 380]) },
   ],
   water: [
-    { kind: 'river', width: 3, pts: line([326, 0], [330, 120], [326, 260], [334, 330], [330, 440], [338, 560], [334, 640]) }, // river through downtown
-    { kind: 'river', width: 2, pts: line([150, 300], [200, 286], [260, 290], [326, 300]) },
-    { kind: 'river', width: 2, pts: line([140, 392], [200, 400], [262, 380], [326, 372]) },
-    { kind: 'river', width: 2, pts: line([520, 520], [470, 440], [420, 380], [334, 340]) }, // the creek by the mall
+    { kind: 'river', width: 26, pts: line([326, 0], [330, 120], [326, 260], [334, 330], [330, 440], [338, 560], [334, 640]) }, // river through downtown
+    { kind: 'river', width: 14, pts: line([150, 300], [200, 286], [260, 290], [326, 300]) },
+    { kind: 'river', width: 14, pts: line([140, 392], [200, 400], [262, 380], [326, 372]) },
+    { kind: 'river', width: 14, pts: line([520, 520], [470, 440], [420, 380], [334, 340]) }, // the creek by the mall
     { kind: 'lake', pts: rect(272, 240, 282, 248) },
     { kind: 'lake', pts: rect(210, 440, 232, 452) },
     { kind: 'lake', pts: rect(440, 310, 452, 322) },
