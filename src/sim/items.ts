@@ -1,20 +1,76 @@
-export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol' | 'rag' | 'scrap' | 'planks' | 'kit' | 'fuel' | 'genset';
-export type WeaponId = 'fists' | 'bat' | 'pistol';
+import type { Skill } from './skills';
 
-export const ITEM_NAMES: Record<ItemId, string> = {
-  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol', rag: 'Rags', scrap: 'Scrap metal', planks: 'Planks', kit: 'Barricade kit', fuel: 'Fuel can', genset: 'Generator',
-};
+export type Cat = 'food' | 'drink' | 'medical' | 'weapon' | 'ammo' | 'material' | 'tool' | 'placeable' | 'seed';
+export interface ItemDef {
+  name: string; cat: Cat;
+  /** Weight in kg. */
+  w: number;
+  /** Eaten or drunk: hunger / thirst points restored (0..100 scale) and health. */
+  eat?: { hunger?: number; thirst?: number; hp?: number };
+}
 
-export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean }
+/** Every item in the game, as data. Adding an item is adding a row here (and, if it should be found, to a loot table). */
+export const ITEMS = {
+  canned: { name: 'Canned food', cat: 'food', w: 0.4, eat: { hunger: 35 } },
+  water: { name: 'Water bottle', cat: 'drink', w: 0.5, eat: { thirst: 40 } },
+  berries: { name: 'Wild berries', cat: 'food', w: 0.1, eat: { hunger: 8, thirst: 4 } },
+  tomato: { name: 'Tomato', cat: 'food', w: 0.2, eat: { hunger: 12, thirst: 4 } },
+  corn: { name: 'Corn', cat: 'food', w: 0.3, eat: { hunger: 16 } },
+  fish: { name: 'Raw fish', cat: 'food', w: 0.5, eat: { hunger: 6, hp: -4 } },
+  soup: { name: 'Hot soup', cat: 'food', w: 0.5, eat: { hunger: 50, thirst: 10, hp: 6 } },
+  grilled: { name: 'Grilled fish', cat: 'food', w: 0.4, eat: { hunger: 40, hp: 4 } },
+  stew: { name: 'Vegetable stew', cat: 'food', w: 0.5, eat: { hunger: 45, thirst: 8, hp: 4 } },
+  bandage: { name: 'Bandage', cat: 'medical', w: 0.1 },
+  splint: { name: 'Splint', cat: 'medical', w: 0.4 },
+  antibiotics: { name: 'Antibiotics', cat: 'medical', w: 0.1 },
+  painkillers: { name: 'Painkillers', cat: 'medical', w: 0.1 },
+  ammo: { name: 'Pistol ammo', cat: 'ammo', w: 0.03 },
+  bat: { name: 'Baseball bat', cat: 'weapon', w: 1 },
+  knife: { name: 'Kitchen knife', cat: 'weapon', w: 0.3 },
+  axe: { name: 'Fire axe', cat: 'weapon', w: 2 },
+  crowbar: { name: 'Crowbar', cat: 'weapon', w: 1.5 },
+  pistol: { name: 'Pistol', cat: 'weapon', w: 1 },
+  rag: { name: 'Rags', cat: 'material', w: 0.1 },
+  scrap: { name: 'Scrap metal', cat: 'material', w: 0.5 },
+  planks: { name: 'Planks', cat: 'material', w: 1.5 },
+  wood: { name: 'Firewood', cat: 'material', w: 2 },
+  nails: { name: 'Nails', cat: 'material', w: 0.02 },
+  matches: { name: 'Matches', cat: 'tool', w: 0.02 },
+  hammer: { name: 'Hammer', cat: 'tool', w: 1 },
+  rod: { name: 'Fishing rod', cat: 'tool', w: 0.8 },
+  pot: { name: 'Cooking pot', cat: 'tool', w: 1 },
+  trowel: { name: 'Trowel', cat: 'tool', w: 0.4 },
+  kit: { name: 'Barricade kit', cat: 'placeable', w: 3 },
+  fuel: { name: 'Fuel can', cat: 'placeable', w: 4 },
+  genset: { name: 'Generator', cat: 'placeable', w: 20 },
+  campfire: { name: 'Campfire kit', cat: 'placeable', w: 3 },
+  crate: { name: 'Storage crate', cat: 'placeable', w: 8 },
+  seed_tomato: { name: 'Tomato seeds', cat: 'seed', w: 0.01 },
+  seed_corn: { name: 'Corn seeds', cat: 'seed', w: 0.01 },
+  repair: { name: 'Repair kit', cat: 'tool', w: 2 },
+} as const satisfies Record<string, ItemDef>;
+
+export type ItemId = keyof typeof ITEMS;
+export type WeaponId = 'fists' | 'bat' | 'knife' | 'axe' | 'crowbar' | 'pistol';
+
+export const ITEM_NAMES = Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, v.name])) as Record<ItemId, string>;
+export const itemWeight = (id: ItemId) => ITEMS[id].w;
+export const WEAPON_IDS: WeaponId[] = ['bat', 'knife', 'axe', 'crowbar', 'pistol'];
+
+export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean; /** Hits before it breaks (melee). */ hits: number; skill: Skill }
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
-  fists: { dmg: 0.5, range: 1.2, cooldown: 0.6, noise: 4, ranged: false },
-  bat: { dmg: 1.5, range: 1.6, cooldown: 0.7, noise: 7, ranged: false },
-  pistol: { dmg: 3, range: 12, cooldown: 0.45, noise: 26, ranged: true },
+  fists: { dmg: 0.5, range: 1.2, cooldown: 0.6, noise: 4, ranged: false, hits: Infinity, skill: 'melee' },
+  bat: { dmg: 1.5, range: 1.6, cooldown: 0.7, noise: 7, ranged: false, hits: 120, skill: 'melee' },
+  knife: { dmg: 1.2, range: 1.2, cooldown: 0.45, noise: 3, ranged: false, hits: 80, skill: 'melee' },
+  axe: { dmg: 2.4, range: 1.8, cooldown: 0.95, noise: 9, ranged: false, hits: 150, skill: 'melee' },
+  crowbar: { dmg: 1.8, range: 1.6, cooldown: 0.8, noise: 8, ranged: false, hits: 220, skill: 'melee' },
+  pistol: { dmg: 3, range: 12, cooldown: 0.45, noise: 26, ranged: true, hits: Infinity, skill: 'shooting' },
 };
 
 /** Loot weights: [item, weight, min qty, max qty]. */
 export const LOOT_TABLE: [ItemId, number, number, number][] = [
   ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1], ['rag', 2.5, 1, 3], ['scrap', 2, 1, 3], ['planks', 2.5, 1, 3], ['fuel', 1.4, 1, 1], ['genset', 0.3, 1, 1],
+  ['knife', 0.6, 1, 1], ['matches', 1.2, 1, 3], ['nails', 1.5, 5, 20], ['seed_tomato', 0.5, 1, 3], ['seed_corn', 0.5, 1, 3], ['painkillers', 0.5, 1, 1], ['wood', 1, 1, 2],
 ];
 
 type LootRow = [ItemId, number, number, number];
@@ -36,12 +92,20 @@ export const LOOT_BY_KIND: Record<string, LootRow[]> = {
   fire: [['bandage', 4, 1, 3], ['fuel', 2, 1, 1], ['water', 3, 1, 2], ['scrap', 2, 1, 2]],
 };
 
-/** Crafting basics: turn scavenged materials into supplies. */
-export interface Recipe { id: string; name: string; needs: Partial<Record<ItemId, number>>; makes: Partial<Record<ItemId, number>> }
+/** Crafting: data-driven. `station` is where it can be made, `skill` the skill it trains (and its minimum level). */
+export interface Recipe { id: string; name: string; needs: Partial<Record<ItemId, number>>; makes: Partial<Record<ItemId, number>>; station?: 'fire'; tools?: ItemId[]; skill?: [Skill, number]; xp?: number }
 export const RECIPES: Recipe[] = [
-  { id: 'bandage', name: 'Bandage', needs: { rag: 2 }, makes: { bandage: 1 } },
-  { id: 'kit', name: 'Barricade kit', needs: { planks: 2, scrap: 1 }, makes: { kit: 1 } },
-  { id: 'ammo', name: 'Pistol ammo x4', needs: { scrap: 2, rag: 1 }, makes: { ammo: 4 } },
+  { id: 'bandage', name: 'Bandage', needs: { rag: 2 }, makes: { bandage: 1 }, skill: ['firstaid', 0], xp: 4 },
+  { id: 'kit', name: 'Barricade kit', needs: { planks: 2, scrap: 1 }, makes: { kit: 1 }, skill: ['carpentry', 0], xp: 8 },
+  { id: 'ammo', name: 'Pistol ammo x4', needs: { scrap: 2, rag: 1 }, makes: { ammo: 4 }, skill: ['mechanics', 1], xp: 6 },
+  { id: 'splint', name: 'Splint', needs: { planks: 1, rag: 2 }, makes: { splint: 1 }, skill: ['firstaid', 1], xp: 8 },
+  { id: 'campfire', name: 'Campfire kit', needs: { wood: 2 }, makes: { campfire: 1 }, skill: ['carpentry', 0], xp: 2 },
+  { id: 'crate', name: 'Storage crate', needs: { planks: 4, nails: 8 }, makes: { crate: 1 }, tools: ['hammer'], skill: ['carpentry', 1], xp: 12 },
+  { id: 'rod', name: 'Fishing rod', needs: { planks: 1, rag: 1, scrap: 1 }, makes: { rod: 1 }, skill: ['fishing', 0], xp: 4 },
+  { id: 'soup', name: 'Hot soup', needs: { canned: 1, water: 1 }, makes: { soup: 1 }, station: 'fire', tools: ['pot'], skill: ['cooking', 0], xp: 6 },
+  { id: 'grilled', name: 'Grilled fish', needs: { fish: 1 }, makes: { grilled: 1 }, station: 'fire', skill: ['cooking', 0], xp: 5 },
+  { id: 'stew', name: 'Vegetable stew', needs: { tomato: 1, corn: 1, water: 1 }, makes: { stew: 1 }, station: 'fire', tools: ['pot'], skill: ['cooking', 1], xp: 10 },
+  { id: 'repair', name: 'Repair kit', needs: { scrap: 4, rag: 2 }, makes: { repair: 1 }, skill: ['mechanics', 1], xp: 10 },
 ];
 
 /** Tunables (data-driven values live here, not in logic). */
@@ -58,7 +122,7 @@ export const TUNING = {
   barricadeHp: 14, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
   genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
   carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carHitSpeed: 4, carRadius: 1.0, carCount: 3,
-  zombieStart: 26, zombieCap: 60, respawnSecs: 20, dayLength: 2880, activeRadius: 96, seedRadius: 2,
+  infectionSecs: 1500, zombieStart: 26, zombieCap: 60, respawnSecs: 20, dayLength: 2880, activeRadius: 96, seedRadius: 2,
 };
 
 /** Player speed in tiles per second for a stick/keyboard magnitude 0..1: sneak band, walk band, then a ramp up to sprint. */

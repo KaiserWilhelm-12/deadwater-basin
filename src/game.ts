@@ -196,7 +196,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
     const sp = worldToScreen(rp.x, rp.y);
     const pm = Math.hypot(rp.x - pLX, rp.y - pLY); pLX = rp.x; pLY = rp.y;
-    const pp = pAnim.update(frameDt, { moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon, dead: s.dead });
+    const pp = pAnim.update(frameDt, { moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon === 'pistol' ? 'pistol' : 'bat', dead: s.dead });
     pPuppet.update(pp, p.fx, p.fy);
     pPuppet.container.position.set(sp.x, sp.y);
     pPuppet.container.zIndex = rp.x + rp.y;

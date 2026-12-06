@@ -1,5 +1,7 @@
 import { isCrawler } from '../anim/look';
 import { zombieVsBarricade } from './base';
+import { woundFromHit } from './body';
+import { FX, hasTrait } from './skills';
 import { TUNING } from './items';
 import { GameMap, isBlocked, moveWithCollision } from './map';
 import { findPath, losClear, walkClear } from './path';
@@ -11,12 +13,13 @@ const isNight = (t: number) => { const p = (t % TUNING.dayLength) / TUNING.dayLe
 export const sightRange = (t: number) => (isNight(t) ? TUNING.sightNight : TUNING.sightDay);
 
 /** Player's continuous noise radius this tick, from movement. */
-export function playerNoise(moveMag: number): number {
-  return GAIT_NOISE[gaitOf(moveMag)];
+export function playerNoise(moveMag: number, p?: { skills?: { stealth: { lvl: number } }; traits?: string[] }): number {
+  const base = GAIT_NOISE[gaitOf(moveMag)];
+  return p ? base * FX.noiseMul(p.skills?.stealth.lvl ?? 0) * (hasTrait(p, 'clumsy') ? 1.3 : 1) * (hasTrait(p, 'quiet') ? 0.8 : 1) : base;
 }
 
 function hear(s: GameState, m: GameMap, z: Zombie, moveMag: number) {
-  const src = [{ x: s.player.x, y: s.player.y, r: playerNoise(moveMag) }, ...s.noises];
+  const src = [{ x: s.player.x, y: s.player.y, r: playerNoise(moveMag, s.player) }, ...s.noises];
   for (const n of src) {
     const d = Math.hypot(n.x - z.x, n.y - z.y);
     const r = losClear(m, z.x, z.y, n.x, n.y) ? n.r : n.r * 0.7; // walls muffle
@@ -56,7 +59,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     if (z.wind <= 0) {
       z.atkCd = TUNING.zombieHitCd;
       if (!s.dead && !p.driving && Math.hypot(p.x - z.x, p.y - z.y) <= 1.0 && p.hurtT <= 0) {
-        p.hp -= TUNING.zombieDmg; p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' });
+        p.hp -= TUNING.zombieDmg * (hasTrait(p, 'frail') ? 1.3 : 1); p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' }); woundFromHit(s, ev);
       }
     }
     return;

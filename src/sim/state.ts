@@ -1,4 +1,6 @@
 import { ItemId, LOOT_BY_KIND, LOOT_TABLE, TUNING, WeaponId } from './items';
+import { newSkills, PROFESSIONS, Skills } from './skills';
+import type { Wound } from './body';
 import { buildingAtTile, GameMap, isBlocked, nearestFree, Tile, tileAt } from './map';
 import { CH, CPR } from './worldgen';
 import type { RegionWorld } from './worldgen';
@@ -19,6 +21,11 @@ export interface Container { id: number; x: number; y: number; looted: boolean; 
 export interface Barricade { id: number; x: number; y: number; hp: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
 export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number }
+export interface Fire { id: number; x: number; y: number; fuel: number; lit: boolean }
+/** Player storage: a crate the player placed; items stay in it. */
+export interface Crate { id: number; x: number; y: number; items: Partial<Record<ItemId, number>> }
+/** A garden plot: planted crop and its growth in seconds of game time. */
+export interface Plot { id: number; x: number; y: number; crop: ItemId | null; grown: number; watered: number }
 export interface Noise { x: number; y: number; r: number; t: number }
 export interface Player {
   x: number; y: number; hp: number; hunger: number; thirst: number;
@@ -29,12 +36,20 @@ export interface Player {
   vx?: number; vy?: number;
   /** 0..1: sprinting drains it, resting refills it. */
   stamina?: number;
+  /** Body: wounds by part, infection 0..1 (1 = death), seconds of painkiller left. */
+  wounds: Wound[]; infection: number; numb?: number;
+  name?: string; profession?: string; traits?: string[]; skills: Skills;
 }
+/** What the character-creation screen produces. */
+export interface Character { name: string; profession: string; traits: string[] }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;
   player: Player; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   containers: Container[]; zombies: Zombie[]; noises: Noise[];
   barricades: Barricade[]; generators: Generator[]; cars: Car[];
+  fires: Fire[]; crates: Crate[]; plots: Plot[];
+  /** Weapon condition 0..1 by id. */
+  cond: Partial<Record<string, number>>;
   /** Region maps: id of the map this save belongs to, and the chunks already populated (containers, infected, cars are made when the player first nears a chunk). */
   map: string; seeded: Record<string, 1>;
   /** Ids of crates already emptied, cars already placed per chunk, and the player's tile edits (barricades, walls) from the lazy world. */
@@ -56,7 +71,7 @@ export type GameEvent =
   | { t: 'msg'; text: string }
   | { t: 'death' };
 
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const START = { x: 8.5, y: 9.5 };
 
 function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
@@ -147,13 +162,25 @@ export function cullFar(s: GameState) {
   s.containers = s.containers.filter((c) => { if (!far(c)) return true; unseed(c); return false; });
 }
 
-export function createState(m: GameMap, seed: number): GameState {
+/** Name, profession (starting skills and kit) and traits. */
+export function applyCharacter(s: GameState, ch: Character) {
+  const prof = PROFESSIONS.find((p) => p.id === ch.profession) ?? PROFESSIONS[0], p = s.player;
+  p.name = ch.name.trim().slice(0, 20) || 'Survivor'; p.profession = prof.id; p.traits = [...ch.traits];
+  p.skills = newSkills(prof.skills);
+  if (ch.traits.includes('fit')) p.skills.fitness.lvl += 1;
+  if (ch.traits.includes('strong')) p.skills.strength.lvl += 1;
+  s.inv = { canned: 1, water: 1, bat: 1 };
+  for (const [id, n] of Object.entries(prof.items) as [ItemId, number][]) s.inv[id] = (s.inv[id] ?? 0) + n;
+}
+
+export function createState(m: GameMap, seed: number, ch?: Character): GameState {
   const s: GameState = {
     version: SAVE_VERSION, rng: seed, time: 0.1 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
-    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0 },
-    inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [],
+    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0, wounds: [], infection: 0, skills: newSkills() },
+    inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [], fires: [], crates: [], plots: [], cond: {},
     map: m.id ?? 'town', seeded: {}, looted: {}, carsDone: {}, cullN: 0,
   };
+  if (ch) applyCharacter(s, ch);
   if (m.src && m.start) { // region: start on a road, populate the neighbourhood, leave a car nearby
     s.player.x = m.start.x; s.player.y = m.start.y;
     s.player.look = Math.floor(rand(s) * 4);
@@ -193,7 +220,8 @@ export function deserialize(json: string | null): GameState | null {
   try {
     const s = JSON.parse(json) as GameState;
     if (s.version !== SAVE_VERSION || !s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers) || s.dead) return null;
-    s.player.look ??= 0; s.player.driving ??= 0;
+    s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills();
+    s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
     s.barricades ??= []; s.generators ??= []; s.cars ??= []; // saves from before base building
     for (const z of s.zombies) z.wind ??= 0; // saves from before the lunge windup existed
