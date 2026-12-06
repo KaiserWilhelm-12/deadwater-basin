@@ -41,11 +41,12 @@ export interface Controller {
 
 /** The nearest named place within reach, for the location readout. */
 function placeName(m: GameMap, x: number, y: number): string {
+  const sector = m.id ? `${String.fromCharCode(65 + Math.min(19, Math.floor(x / 32)))}${Math.min(20, Math.floor(y / 32) + 1)}` : '';
   let best = '', bd = 26;
   for (const p of m.places ?? []) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p.name; } }
   const bi = buildingAtTile(m, x, y);
-  if (bi >= 0 && m.buildings[bi].name) return `${m.buildings[bi].name}${best ? ` · ${best}` : ''}`;
-  return best;
+  if (bi >= 0 && m.buildings[bi].name) return `${sector} · ${m.buildings[bi].name}${best ? ` · ${best}` : ''}`;
+  return sector ? `${sector} · ${best}` : best;
 }
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {

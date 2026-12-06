@@ -32,6 +32,7 @@ export const LOOT_BY_KIND: Record<string, LootRow[]> = {
   cabin: [['canned', 3, 1, 2], ['water', 2, 1, 1], ['planks', 2, 1, 2], ['ammo', 1, 3, 5], ['pistol', 0.4, 1, 1]],
   stadium: [['water', 4, 1, 3], ['canned', 3, 1, 2], ['rag', 2, 1, 2], ['scrap', 1, 1, 2]],
   school: [['canned', 2, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['rag', 2, 1, 2]],
+  terminal: [['water', 3, 1, 2], ['canned', 3, 1, 2], ['rag', 2, 1, 3], ['fuel', 1, 1, 1]],
   fire: [['bandage', 4, 1, 3], ['fuel', 2, 1, 1], ['water', 3, 1, 2], ['scrap', 2, 1, 2]],
 };
 

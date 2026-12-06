@@ -24,7 +24,7 @@ export interface RegionData {
 /** Footprint (w x h tiles) per point-of-interest kind. Generic buildings only: no brands. */
 export const POI_SIZE: Record<string, [number, number]> = {
   hospital: [14, 9], police: [10, 7], fire: [9, 6], grocery: [13, 8], school: [16, 8], gas: [6, 5], mall: [22, 12], stadium: [20, 14],
-  brewery: [14, 8], warehouse: [14, 8], church: [8, 6], farm: [10, 6], depot: [14, 7], hotel: [12, 7], diner: [8, 5], pharmacy: [8, 6], hardware: [12, 7], library: [10, 6],
+  brewery: [14, 8], warehouse: [14, 8], church: [8, 6], farm: [10, 6], depot: [14, 7], hotel: [12, 7], terminal: [30, 12], diner: [8, 5], pharmacy: [8, 6], hardware: [12, 7], library: [10, 6],
 };
 
 const ZONE: Record<AreaKind, number> = { urban: 1, suburb: 2, industrial: 3, forest: 4, mountain: 5, mesa: 6, park: 7, farm: 8 };
@@ -43,7 +43,9 @@ const inPoly = (x: number, y: number, p: number[][]) => {
   return c;
 };
 
-export const REGION_TILES = 384;
+export const REGION_TILES = 640;
+/** A sector is 32x32 tiles (250 m); the region is 20 x 20 of them. */
+export const SECTOR = 32;
 const PX = 16, PY = 11, OX = 3, OY = 2; // suburban street lattice: block pitch and phase
 
 export function rasterizeRegion(d: RegionData, N = REGION_TILES): GameMap {

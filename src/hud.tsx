@@ -43,6 +43,11 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
       const cpr = Math.ceil(info.size / 16), seen = info.seen();
       ctx.fillStyle = 'rgba(8,12,10,0.72)';
       for (let cy = 0; cy < cpr; cy++) for (let cx = 0; cx < cpr; cx++) if (!seen[cy * cpr + cx]) ctx.fillRect(ox + cx * 16 * z, oy + cy * 16 * z, 16 * z + 0.5, 16 * z + 0.5);
+      ctx.strokeStyle = 'rgba(230,240,235,0.16)'; ctx.fillStyle = 'rgba(230,240,235,0.5)'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
+      for (let k = 0; k <= info.size / 32; k++) { // 250 m sector grid, columns A.. and rows 1..
+        ctx.beginPath(); ctx.moveTo(ox + k * 32 * z, oy); ctx.lineTo(ox + k * 32 * z, oy + info.size * z); ctx.moveTo(ox, oy + k * 32 * z); ctx.lineTo(ox + info.size * z, oy + k * 32 * z); ctx.stroke();
+        if (z >= 1.4 && k < info.size / 32) { ctx.fillText(String.fromCharCode(65 + k), ox + k * 32 * z + 3, Math.max(12, oy + 11)); ctx.fillText(String(k + 1), Math.max(3, ox + 3), oy + k * 32 * z + 12); }
+      }
       ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
       for (const p of info.places) {
         if (p.kind !== 'town' && z < 2) continue;
