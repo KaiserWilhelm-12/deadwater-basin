@@ -3,7 +3,7 @@ Downscales 2x (supersample), adds a 1px dark outline. Frame name: <clip>_<dir>_<
 import sys, os, json, glob
 from PIL import Image, ImageFilter, ImageChops
 root = os.path.dirname(os.path.abspath(__file__)); name = sys.argv[1]
-src = os.path.join(root, 'renders_tmp', name); out = os.path.join(root, '..', 'public', 'chars'); os.makedirs(out, exist_ok=True)
+src = os.path.join(root, 'renders_tmp', sys.argv[2] if len(sys.argv) > 2 else name); out = os.path.join(root, '..', 'public', 'chars'); os.makedirs(out, exist_ok=True)
 C = 96; files = sorted(glob.glob(os.path.join(src, '*_*_*.png')))
 cols = 16; rows = -(-len(files) // cols); atlas = Image.new('RGBA', (cols * C, rows * C), (0, 0, 0, 0)); frames = {}
 for k, f in enumerate(files):

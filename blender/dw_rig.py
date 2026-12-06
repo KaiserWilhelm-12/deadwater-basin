@@ -4,7 +4,8 @@ Pose maths is a port of src/anim/pose.ts so the sprites move exactly like the pr
 import bpy, math, bmesh
 from mathutils import Vector
 
-THIGH = SHIN = 0.44
+THIGH = SHIN = 0.42
+SHX = 0.17
 UPPER, FORE = 0.30, 0.28
 CELL = 96            # output cell px (rendered at 2x then downscaled by the packer)
 PX_PER_UNIT = 45.255 # 2:1 dimetric: world x unit -> (32,16) px, so a 1x1 tile is a 64x32 diamond
@@ -58,11 +59,11 @@ class Rig:
         self.root.scale = (g, g, h)
         self.spine = empty('spine', self.hips); self.chest = empty('chest', self.spine, (0, 0, 0.34))
         self.neck = empty('neck', self.chest, (0, 0, 0.18)); self.head = empty('head', self.neck, (0, 0, 0.10))
-        self.sh = {s: empty('sh' + s, self.chest, (-0.2 if s == 'L' else 0.2, 0, 0.12)) for s in 'LR'}
+        self.sh = {s: empty('sh' + s, self.chest, (-SHX if s == 'L' else SHX, 0, 0.12)) for s in 'LR'}
         self.ua = {s: self.sh[s] for s in 'LR'}                       # upper-arm pivot = shoulder
         self.fa = {s: empty('fa' + s, self.ua[s], (0, 0, -UPPER)) for s in 'LR'}
         self.hand = {s: empty('hand' + s, self.fa[s], (0, 0, -FORE)) for s in 'LR'}
-        self.th = {s: empty('th' + s, self.hips, (-0.10 if s == 'L' else 0.10, 0, 0)) for s in 'LR'}
+        self.th = {s: empty('th' + s, self.hips, (-0.09 if s == 'L' else 0.09, 0, 0)) for s in 'LR'}
         self.sn = {s: empty('sn' + s, self.th[s], (0, 0, -THIGH)) for s in 'LR'}
         self.ft = {s: empty('ft' + s, self.sn[s], (0, 0, -SHIN)) for s in 'LR'}
         self.parts = {}
@@ -72,65 +73,43 @@ class Rig:
         o = ellipsoid(key, *a, **k); self.parts[key] = o; return o
 
     def build(self):
-        L = self.look
-        skin, shirt, pants, shoes = L['skin'], L['shirt'], L['pants'], L['shoes']
-        outfit = L['outfit']; decay = L.get('decay', 0)
-        torso_mat = checker(L['shirt'], L['shirt2']) if outfit == 'plaid' else None
-        sleeve_col = skin if outfit == 'scrubs' else shirt
-        tw = 1.12 if outfit in ('slicker', 'coat') else 1.0
-        self.add('pelvis', self.hips, (0, 0, 0.0), (0.135, 0.10, 0.105), pants)
-        self.add('waist', self.spine, (0, 0, 0.15), (0.145 * tw, 0.105 * tw, 0.17), shirt, material=torso_mat)
-        self.add('chest', self.chest, (0, 0, 0.025), (0.205 * tw, 0.12 * tw, 0.19), shirt, material=torso_mat)
-        self.add('neck', self.neck, (0, 0, 0.04), (0.045, 0.045, 0.075), skin)
-        self.add('head', self.head, (0, 0, 0.02), (0.115, 0.12, 0.13), skin)
+        import dw_body; importlib_reload = None
+        L = self.look; hat = L['headgear']; hc = L.get('hatColor', 0); decay = L.get('decay', 0); outfit = L['outfit']
+        self.body, self.arm, self.bonedefs = dw_body.build(L, self)
+        A = self.add
         for s in 'LR':
-            self.add('shoulder' + s, self.sh[s], (0, 0, 0), (0.075, 0.075, 0.075), sleeve_col if outfit != 'scrubs' else shirt, material=torso_mat)
-            self.add('ua' + s, self.ua[s], (0, 0, -UPPER / 2), (0.058, 0.058, 0.19), shirt if outfit == 'scrubs' else sleeve_col, material=torso_mat)
-            self.add('fa' + s, self.fa[s], (0, 0, -FORE / 2), (0.05, 0.05, 0.17), sleeve_col)
-            self.add('hand' + s, self.hand[s], (0, 0, -0.02), (0.052, 0.052, 0.06), skin)
-            self.add('th' + s, self.th[s], (0, 0, -THIGH / 2), (0.082, 0.086, 0.265), pants)
-            self.add('sn' + s, self.sn[s], (0, 0, -SHIN / 2), (0.064, 0.068, 0.255), pants)
-            self.add('boot' + s, self.ft[s], (0, 0.06, -0.035), (0.07, 0.135, 0.06), shoes)
-        # outfit extras
-        if outfit == 'slicker':
-            self.add('skirt', self.hips, (0, 0, -0.14), (0.20, 0.14, 0.22), shirt, material=None)
-        if outfit == 'coat':
-            self.add('skirt', self.hips, (0, 0, -0.12), (0.19, 0.13, 0.2), shirt)
-        if outfit == 'apron':
-            self.add('apron', self.chest, (0, 0.085, -0.10), (0.13, 0.04, 0.30), L['shirt2'])
+            A('boot' + s, self.ft[s], (0, 0.05, -0.03), (0.055, 0.115, 0.05), L['shoes'])
+        if outfit == 'apron': A('apron', self.chest, (0, 0.10, -0.10), (0.12, 0.03, 0.25), L['shirt2'])
         if outfit == 'vest':
-            for i, z in enumerate((0.02, -0.12)):
-                self.add('stripe%d' % i, self.chest if i == 0 else self.spine, (0, 0, z if i == 0 else 0.10), (0.215, 0.13, 0.025), 0xdfe6e8)
-        # headgear / hair / face
-        hat, hc = L['headgear'], L.get('hatColor', 0)
-        if L.get('hair') is not None and hat not in ('hairnet', 'hood'):
-            self.add('hair', self.head, (0, -0.025, 0.045), (0.122, 0.125, 0.12), L['hair'])
-        if hat == 'beanie':
-            self.add('hat', self.head, (0, 0, 0.075), (0.125, 0.13, 0.095), hc)
-        elif hat == 'hardhat':
-            self.add('hat', self.head, (0, 0, 0.07), (0.13, 0.135, 0.095), hc)
-            self.add('brim', self.head, (0, 0.05, 0.05), (0.135, 0.17, 0.02), hc)
-        elif hat == 'souwester':
-            self.add('hat', self.head, (0, 0, 0.065), (0.13, 0.135, 0.09), hc)
-            self.add('brim', self.head, (0, -0.03, 0.05), (0.21, 0.22, 0.02), hc)
-        elif hat == 'hairnet':
-            self.add('hat', self.head, (0, 0, 0.06), (0.12, 0.125, 0.10), hc)
-        elif hat == 'cap':
-            self.add('hat', self.head, (0, 0, 0.07), (0.125, 0.13, 0.085), hc)
-            self.add('brim', self.head, (0, 0.11, 0.05), (0.10, 0.07, 0.015), hc)
-        elif hat == 'hood':
-            self.add('hat', self.head, (0, -0.045, 0.01), (0.15, 0.15, 0.15), hc)
-        if L.get('beard'): self.add('beard', self.head, (0, 0.07, -0.07), (0.085, 0.06, 0.07), L.get('hair') or 0x3a3a3a)
-        if L.get('mask'): self.add('mask', self.head, (0, 0.085, -0.045), (0.085, 0.04, 0.05), 0xdbe9ee)
-        for s, x in (('L', -0.045), ('R', 0.045)):  # eyes: dark pits (sunken on the infected, small on survivors)
-            self.add('eye' + s, self.head, (x, 0.105, 0.025), (0.018, 0.012, 0.018), 0x15110f if decay == 0 else 0x050505)
+            A('stripe0', self.chest, (0, 0, 0.05), (0.175, 0.112, 0.02), 0xdfe6e8); A('stripe1', self.spine, (0, 0, 0.12), (0.135, 0.095, 0.02), 0xdfe6e8)
+        if L.get('pack'): A('pack', self.chest, (0, -0.13, 0.02), (0.14, 0.075, 0.17), L['pack']); A('roll', self.chest, (0, -0.13, 0.20), (0.13, 0.06, 0.045), L.get('pack2', L['pack']))
+        if L.get('hair') is not None and hat not in ('hairnet', 'hood'): A('hair', self.head, (0, -0.018, 0.098), (0.092, 0.10, 0.09), L['hair'])
+        if hat == 'beanie': A('hat', self.head, (0, 0, 0.115), (0.097, 0.107, 0.075), hc)
+        elif hat == 'hardhat': A('hat', self.head, (0, 0, 0.12), (0.10, 0.11, 0.07), hc); A('brim', self.head, (0, 0.06, 0.09), (0.105, 0.14, 0.015), hc)
+        elif hat == 'souwester': A('hat', self.head, (0, 0, 0.115), (0.10, 0.11, 0.07), hc); A('brim', self.head, (0, -0.02, 0.09), (0.17, 0.18, 0.015), hc)
+        elif hat == 'hairnet': A('hat', self.head, (0, 0, 0.1), (0.095, 0.105, 0.075), hc)
+        elif hat == 'cap': A('hat', self.head, (0, 0, 0.115), (0.097, 0.107, 0.065), hc); A('brim', self.head, (0, 0.1, 0.09), (0.08, 0.06, 0.012), hc)
+        elif hat == 'hood': A('hat', self.head, (0, -0.04, 0.07), (0.12, 0.12, 0.12), hc)
+        if L.get('beard'): A('beard', self.head, (0, 0.07, -0.03), (0.07, 0.05, 0.055), L.get('hair') or 0x3a3a3a)
+        if L.get('mask'): A('mask', self.head, (0, 0.09, 0.0), (0.07, 0.035, 0.04), 0xdbe9ee)
+        sk = L['skin']; dk = lambda c, f: (int(((c >> 16) & 255) * f) << 16) | (int(((c >> 8) & 255) * f) << 8) | int((c & 255) * f)
+        A('nose', self.head, (0, 0.10, 0.03), (0.016, 0.03, 0.026), dk(sk, 0.93)); A('brow', self.head, (0, 0.088, 0.083), (0.075, 0.028, 0.013), dk(sk, 0.82))
+        for s, x in (('L', -1), ('R', 1)):
+            A('ear' + s, self.head, (x * 0.092, 0, 0.04), (0.012, 0.02, 0.03), dk(sk, 0.92))
+            A('eye' + s, self.head, (x * 0.038, 0.092, 0.058), (0.014, 0.01, 0.012), 0x15110f if decay == 0 else 0x050505)
         if decay >= 1:
-            for i, (x, z) in enumerate(((0.07, 0.06), (-0.06, -0.05))):
-                self.add('wound%d' % i, self.chest, (x, 0.105, z), (0.045, 0.02, 0.05), 0x5a1714)
-        # weapons (hidden until the clip needs them)
-        w = bpy.data.objects.new('bat', None)
-        self.add('bat', self.hand['R'], (0, 0.0, -0.32), (0.035, 0.035, 0.34), 0x8a6a3c); self.add('pistol', self.hand['R'], (0, 0, -0.13), (0.03, 0.04, 0.10), 0x1c1c1c)
+            for i, (x, z) in enumerate(((0.07, 0.06), (-0.06, -0.02))): A('wound%d' % i, self.chest, (x, 0.098, z), (0.03, 0.012, 0.035), 0x3a1210)
+        A('bat', self.hand['R'], (0, 0.0, -0.32), (0.035, 0.035, 0.34), 0x8a6a3c); A('pistol', self.hand['R'], (0, 0, -0.13), (0.03, 0.04, 0.10), 0x1c1c1c)
         hide(self.parts['bat']); hide(self.parts['pistol'])
+
+    def sync_bones(self):
+        """Copy each empty's world pose onto its (unparented) bone, so the skinned body follows the same maths as the rigid parts."""
+        bpy.context.view_layer.update()
+        for bn, (_, _, emp) in self.bonedefs.items():
+            base = {'hips': self.hips, 'spine': self.spine, 'chest': self.chest, 'neck': self.neck, 'head': self.head}
+            e = base.get(emp) or {'ua': self.ua, 'fa': self.fa, 'hand': self.hand, 'th': self.th, 'sn': self.sn}[emp[:-1]][emp[-1]]
+            pb = self.arm.pose.bones[bn]; rr = self.arm.data.bones[bn].matrix_local.to_3x3().to_4x4()
+            pb.matrix = e.matrix_world @ rr
 
     def show_weapon(self, kind):
         hide(self.parts['bat'], kind != 'bat'); hide(self.parts['pistol'], kind != 'pistol')
@@ -187,3 +166,4 @@ class Rig:
         self.root.rotation_euler[0] = death * (math.pi / 2) * 0.99
         self.root.location = (0, 0, 0.1 * death)
         self.show_weapon(p['weapon'] if death < 0.3 else 'none')
+        self.sync_bones()

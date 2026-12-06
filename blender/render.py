@@ -35,6 +35,30 @@ if calib:
     open(os.path.join(out, 'done.txt'), 'w').write('calib'); sys.exit(0)
 rig = dw_rig.Rig(CHARS[name]); L = CHARS[name]; zombie = L['kind'] == 'zombie'
 base = dict(kind=L['kind'], phase=0, amp=0, crouch=0, lean=0, aim=0, swing=-1, recoil=0, flinch=0, lunge=-1, death=0, limp=L['decay'] >= 2, weapon='none', t=0)
+if len(argv) > 2 and argv[2] == 'test':
+    for d in ('S', 'E', 'N'):
+        rig.facing(math.radians(DIRS[d])); rig.pose(dict(base, phase=1.0, amp=1.0, aim=0, weapon='pistol')); rig.facing(math.radians(DIRS[d]))
+        sc.render.filepath = os.path.join(out, 'test_%s.png' % d); bpy.ops.render.render(write_still=True)
+    open(os.path.join(out, 'done.txt'), 'w').write('test'); sys.exit(0)
+if len(argv) > 2 and argv[2] == 'dbg':
+    rig.facing(math.radians(DIRS['E'])); rig.pose(dict(base, phase=1.0, amp=1.0, aim=0, weapon='pistol')); rig.facing(math.radians(DIRS['E'])); rig.sync_bones()
+    bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get(); ev = rig.body.evaluated_get(dg).to_mesh()
+    vg = {g.index: g.name for g in rig.body.vertex_groups}; lines = []
+    for bn in ('handR', 'faR', 'uaR', 'thR'):
+        gi = [g.index for g in rig.body.vertex_groups if g.name == bn][0]; best = None
+        for v, ov in zip(rig.body.data.vertices, ev.vertices):
+            w = [x.weight for x in v.groups if x.group == gi]
+            if w and (best is None or w[0] > best[0]): best = (w[0], tuple(round(c, 3) for c in ov.co), tuple(round(c, 3) for c in v.co))
+        pb = rig.arm.pose.bones[bn]; e = {'handR': rig.hand['R'], 'faR': rig.fa['R'], 'uaR': rig.ua['R'], 'thR': rig.th['R']}[bn]
+        lines.append('%s best=%s empty=%s bonehead=%s' % (bn, best, tuple(round(c, 3) for c in e.matrix_world.translation), tuple(round(c, 3) for c in (rig.arm.matrix_world @ pb.head))))
+    open(os.path.join(out, 'dbg.txt'), 'w').write(chr(10).join(lines)); sys.exit(0)
+if len(argv) > 2 and argv[2] == 'axes':
+    rig.show_weapon('none')
+    for nm, setup in (('rest', lambda: None), ('armR', lambda: setattr(rig.ua['R'], 'rotation_euler', (1.57, 0, 0))), ('armL_fa', lambda: (setattr(rig.ua['L'], 'rotation_euler', (0.8, 0, 0)), setattr(rig.fa['L'], 'rotation_euler', (0.9, 0, 0)))), ('knee', lambda: setattr(rig.sn['L'], 'rotation_euler', (-1.0, 0, 0)))):
+        for e in (rig.ua['L'], rig.ua['R'], rig.fa['L'], rig.fa['R'], rig.sn['L']): e.rotation_euler = (0, 0, 0)
+        rig.hips.location = (0, 0, 0.86); setup(); rig.facing(math.radians(DIRS['E'])); rig.sync_bones()
+        sc.render.filepath = os.path.join(out, 'ax_%s.png' % nm); bpy.ops.render.render(write_still=True)
+    sys.exit(0)
 CLIPS = {'idle': (8, lambda i, n: dict(base, t=i / n * 2 * math.pi / 3 * 1.0, amp=0.0)),
          'walk': (8, lambda i, n: dict(base, phase=i / n * 2 * math.pi, amp=(0.7 if zombie else 1.0), t=i))}
 t0 = time.time(); count = 0
