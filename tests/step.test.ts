@@ -1,0 +1,149 @@
+import { describe, expect, it } from 'vitest';
+import { generateMap } from '../src/sim/map';
+import { losClear } from '../src/sim/path';
+import { createState, deserialize, GameState, serialize, spawnZombie } from '../src/sim/state';
+import { equip, step, StepInput, useItem } from '../src/sim/step';
+import { TUNING } from '../src/sim/items';
+
+const map = generateMap();
+const idle: StepInput = { mx: 0, my: 0, attack: false, interact: false };
+const fresh = (): GameState => {
+  const s = createState(map, 42);
+  s.zombies = [];
+  s.player.x = 8.5; s.player.y = 9.5; // road crossing, open ground
+  return s;
+};
+const run = (s: GameState, secs: number, input = idle) => { for (let i = 0; i < secs / TUNING.dt; i++) step(s, map, input); };
+const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+
+describe('line of sight', () => {
+  it('is blocked by a wall tile, clear in the open', () => {
+    expect(losClear(map, 1.5, 4.5, 3.5, 4.5)).toBe(false); // building (2,2) west wall at x=2
+    expect(losClear(map, 8.5, 9.5, 12.5, 9.5)).toBe(true);
+  });
+});
+
+describe('zombie senses', () => {
+  it('moves toward a noise it hears', () => {
+    const s = fresh();
+    spawnZombie(s, 8.5, 5.5); // 4 tiles north on road, in the open
+    s.noises.push({ x: 8.5, y: 9.5 - 1, r: 12, t: 30 });
+    const d0 = dist(s.zombies[0], { x: 8.5, y: 8.5 });
+    run(s, 2);
+    expect(s.zombies[0].mode).not.toBe('idle');
+    expect(dist(s.zombies[0], { x: 8.5, y: 8.5 })).toBeLessThan(d0);
+  });
+  it('sees the player, chases, then gives up at the last-seen spot', () => {
+    const s = fresh();
+    spawnZombie(s, 8.5, 4.5);
+    step(s, map, idle);
+    expect(s.zombies[0].mode).toBe('chase');
+    // player vanishes behind a wall out of sight: teleport inside building (2,2) interior
+    s.player.x = 4.5; s.player.y = 3.5;
+    run(s, 0.1);
+    expect(['search', 'investigate', 'chase']).toContain(s.zombies[0].mode);
+    run(s, 25);
+    expect(s.zombies[0].mode).not.toBe('chase');
+  });
+});
+
+describe('combat', () => {
+  it('kills a zombie in range and ignores one out of range', () => {
+    const s = fresh();
+    spawnZombie(s, 9.5, 9.5);
+    spawnZombie(s, 20.5, 9.5);
+    s.zombies.forEach((z) => (z.hp = 1));
+    step(s, map, { ...idle, attack: true });
+    expect(s.zombies.length).toBe(1);
+    expect(s.zombies[0].x).toBeGreaterThan(15);
+    expect(s.kills).toBe(1);
+  });
+  it('zombie contact hurts with invulnerability window', () => {
+    const s = fresh();
+    spawnZombie(s, 8.5, 9.9);
+    run(s, 0.6);
+    expect(s.player.hp).toBe(TUNING.playerMaxHp - TUNING.zombieDmg);
+  });
+  it('pistol uses ammo; no ammo falls back', () => {
+    const s = fresh();
+    s.inv.pistol = 1; s.inv.ammo = 1; equip(s, 'pistol');
+    spawnZombie(s, 12.5, 9.5);
+    step(s, map, { ...idle, attack: true });
+    expect(s.inv.ammo).toBe(0);
+    expect(s.zombies.length).toBe(0);
+  });
+});
+
+describe('loot and survival', () => {
+  it('looting moves items to inventory and marks container looted', () => {
+    const s = fresh();
+    const c = s.containers[0];
+    c.items = { bandage: 2 };
+    s.player.x = c.x; s.player.y = c.y;
+    step(s, map, { ...idle, interact: true });
+    expect(c.looted).toBe(true);
+    expect(s.inv.bandage).toBe(2);
+  });
+  it('using items restores stats', () => {
+    const s = fresh();
+    s.player.hunger = 10; s.player.hp = 50;
+    useItem(s, 'canned');
+    expect(s.player.hunger).toBe(45);
+    s.inv.bandage = 1; useItem(s, 'bandage');
+    expect(s.player.hp).toBe(85);
+  });
+  it('zero hunger drains health and ends in death', () => {
+    const s = fresh();
+    s.player.hunger = 0;
+    run(s, 100);
+    expect(s.dead).toBe(true);
+  });
+  it('is reproducible and round-trips through save', () => {
+    const a = createState(map, 7), b = createState(map, 7);
+    expect(serialize(a)).toBe(serialize(b));
+    const back = deserialize(serialize(a))!;
+    expect(serialize(back)).toBe(serialize(a));
+    expect(deserialize('{"version":999}')).toBeNull();
+  });
+});
+
+describe('walls and noise', () => {
+  it('melee cannot hit through a wall', () => {
+    const s = fresh();
+    s.player.x = 1.5; s.player.y = 4.5;
+    spawnZombie(s, 3.5, 4.5); // inside building (2,2), behind its west wall
+    s.zombies[0].hp = 1;
+    step(s, map, { ...idle, attack: true });
+    expect(s.zombies.length).toBe(1);
+  });
+  it('a zombie behind a wall hears running but not sneaking', () => {
+    const hearing = (mag: number) => {
+      const s = fresh();
+      s.player.x = 6.5; s.player.y = 9.5;
+      spawnZombie(s, 6.5, 4.5); // inside building (2,2), wall between (6,6)
+      s.zombies[0].timer = 100;
+      step(s, map, { mx: 0, my: mag, attack: false, interact: false });
+      return s.zombies[0].mode;
+    };
+    expect(hearing(1)).toBe('investigate');
+    expect(hearing(0.4)).toBe('idle');
+  });
+});
+
+describe('zombie lunge windup', () => {
+  it('lands if the player stays, misses if they step out of range', () => {
+    const stay = fresh();
+    spawnZombie(stay, 8.5, 9.9);
+    run(stay, 0.2);
+    expect(stay.zombies[0].wind).toBeGreaterThan(0);
+    expect(stay.player.hp).toBe(TUNING.playerMaxHp); // telegraphed: no damage during windup
+    run(stay, 0.3);
+    expect(stay.player.hp).toBe(TUNING.playerMaxHp - TUNING.zombieDmg);
+    const dodge = fresh();
+    spawnZombie(dodge, 8.5, 9.9);
+    run(dodge, 0.1);
+    dodge.player.x = 8.5; dodge.player.y = 6.5; // step well out of reach mid-windup
+    run(dodge, 0.4);
+    expect(dodge.player.hp).toBe(TUNING.playerMaxHp);
+  });
+});

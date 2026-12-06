@@ -1,0 +1,89 @@
+export const MAP_SIZE = 64;
+export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5 }
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle';
+export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
+
+export interface Building { x: number; y: number; w: number; h: number }
+export interface GameMap { size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[] }
+
+export const insideBuilding = (b: Building, x: number, y: number) =>
+  x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+
+/** Small deterministic test town: roads in a grid, a few buildings, a marsh corner, walled edge. */
+export function generateMap(size = MAP_SIZE): GameMap {
+  const tiles = new Uint8Array(size * size);
+  const set = (x: number, y: number, t: Tile) => {
+    if (x >= 0 && y >= 0 && x < size && y < size) tiles[y * size + x] = t;
+  };
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const road = x % 16 === 8 || y % 16 === 8;
+      const marsh = x + y > size * 1.5 && (x * 7 + y * 13) % 5 < 3;
+      set(x, y, road ? Tile.Road : marsh ? Tile.Water : Tile.Grass);
+    }
+  const buildings: Building[] = [];
+  // buildings: 6x5 footprints with a door gap on the south wall
+  for (const [bx, by] of [[2, 2], [11, 2], [2, 11], [11, 11], [19, 3], [3, 19], [27, 27], [35, 19]]) {
+    buildings.push({ x: bx, y: by, w: 6, h: 5 });
+    for (let y = 0; y < 5; y++)
+      for (let x = 0; x < 6; x++) {
+        const edge = x === 0 || y === 0 || x === 5 || y === 4;
+        set(bx + x, by + y, edge ? Tile.Wall : Tile.Floor);
+      }
+    set(bx + 2, by + 4, Tile.Floor);
+  }
+  for (let i = 0; i < size; i++) { set(i, 0, Tile.Wall); set(i, size - 1, Tile.Wall); set(0, i, Tile.Wall); set(size - 1, i, Tile.Wall); }
+  return { size, tiles, buildings, props: placeProps(size, tiles, buildings) };
+}
+
+export const tileAt = (m: GameMap, x: number, y: number): Tile =>
+  x < 0 || y < 0 || x >= m.size || y >= m.size ? Tile.Wall : (m.tiles[Math.floor(y) * m.size + Math.floor(x)] as Tile);
+
+export const isBlocked = (m: GameMap, x: number, y: number): boolean => {
+  const t = tileAt(m, x, y);
+  return t === Tile.Wall || t === Tile.Water || t === Tile.Obstacle;
+};
+
+/** Move a circle (radius r, tiles) with per-axis sliding. Returns the new position. */
+export function moveWithCollision(m: GameMap, x: number, y: number, dx: number, dy: number, r = 0.3) {
+  const blockedAt = (px: number, py: number) =>
+    isBlocked(m, px - r, py - r) || isBlocked(m, px + r, py - r) || isBlocked(m, px - r, py + r) || isBlocked(m, px + r, py + r);
+  let nx = x, ny = y;
+  if (!blockedAt(x + dx, y)) nx = x + dx;
+  if (!blockedAt(nx, y + dy)) ny = y + dy;
+  return { x: nx, y: ny };
+}
+
+/** Decor + solid props. Uses its own fixed-seed RNG so the map is identical every run (saves never store it). */
+function placeProps(size: number, tiles: Uint8Array, buildings: Building[]): Prop[] {
+  let seed = 0x5eed1234;
+  const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? Tile.Wall : (tiles[y * size + x] as Tile));
+  const nearRoad = (x: number, y: number) => at(x + 1, y) === Tile.Road || at(x - 1, y) === Tile.Road || at(x, y + 1) === Tile.Road || at(x, y - 1) === Tile.Road;
+  const nearBuilding = (x: number, y: number, pad: number) => buildings.some((b) => x >= b.x - pad && x < b.x + b.w + pad && y >= b.y - pad && y < b.y + b.h + pad);
+  const free = (x: number, y: number) => at(x, y) === Tile.Grass && !nearBuilding(x, y, 2) && Math.hypot(x - 8.5, y - 9.5) > 5;
+  const props: Prop[] = [];
+  const put = (kind: PropKind, x: number, y: number, r = 0) => props.push({ kind, x: x + 0.5, y: y + 0.5, r, v: Math.floor(rnd() * 4) });
+  for (let iy = 8; iy < size; iy += 16)
+    for (let ix = 8; ix < size; ix += 16) if (free(ix + 1, iy + 1)) put('lamp', ix + 1, iy + 1);
+  for (let n = 0, tries = 0; n < 30 && tries < 600; tries++) { // utility poles + bins on verges
+    const x = Math.floor(rnd() * size), y = Math.floor(rnd() * size);
+    if (!free(x, y) || !nearRoad(x, y)) continue;
+    const kind = n % 3 === 0 ? 'pole' : 'bin';
+    if (kind === 'bin') tiles[y * size + x] = Tile.Obstacle;
+    put(kind, x, y); n++;
+  }
+  for (let n = 0, tries = 0; n < 14 && tries < 800; tries++) { // parked cars (solid, see-through)
+    const x = Math.floor(rnd() * size), y = Math.floor(rnd() * size);
+    if (!free(x, y) || !nearRoad(x, y) || at(x + 1, y) === Tile.Obstacle || at(x, y + 1) === Tile.Obstacle) continue;
+    tiles[y * size + x] = Tile.Obstacle;
+    put('car', x, y, at(x + 1, y) === Tile.Road || at(x - 1, y) === Tile.Road ? 1 : 0); n++; // 1 = long axis runs along y
+  }
+  for (let n = 0; n < 160; ) { // litter + puddles on any open ground
+    const x = Math.floor(rnd() * size), y = Math.floor(rnd() * size);
+    const t = at(x, y);
+    if (t !== Tile.Road && t !== Tile.Grass) continue;
+    put(n % 3 === 0 ? 'litter' : 'puddle', x, y); props[props.length - 1].x += rnd() - 0.5; props[props.length - 1].y += rnd() - 0.5; n++;
+  }
+  return props;
+}

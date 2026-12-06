@@ -1,0 +1,5 @@
+node_modules
+dist
+tools/raw_*.png
+*.log
+blender/renders_tmp/

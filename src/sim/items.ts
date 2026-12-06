@@ -1,0 +1,30 @@
+export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol';
+export type WeaponId = 'fists' | 'bat' | 'pistol';
+
+export const ITEM_NAMES: Record<ItemId, string> = {
+  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol',
+};
+
+export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean }
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  fists: { dmg: 0.5, range: 1.2, cooldown: 0.6, noise: 4, ranged: false },
+  bat: { dmg: 1.5, range: 1.6, cooldown: 0.7, noise: 7, ranged: false },
+  pistol: { dmg: 3, range: 12, cooldown: 0.45, noise: 26, ranged: true },
+};
+
+/** Loot weights: [item, weight, min qty, max qty]. */
+export const LOOT_TABLE: [ItemId, number, number, number][] = [
+  ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1],
+];
+
+/** Tunables (data-driven values live here, not in logic). */
+export const TUNING = {
+  dt: 1 / 60,
+  playerSpeed: 4.2, playerMaxHp: 100,
+  hungerSecs: 540, thirstSecs: 360, starveDps: 1.2,
+  eat: { canned: 35, water: 40, bandage: 35 },
+  zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
+  speedWander: 0.9, speedInvestigate: 1.8, speedChase: 2.9,
+  sightDay: 8, sightNight: 5, quietNoise: 1.5, sneakNoise: 2.5, walkNoise: 5, runNoise: 10, windup: 0.35,
+  zombieStart: 26, zombieCap: 34, respawnSecs: 15, dayLength: 240,
+};

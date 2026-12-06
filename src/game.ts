@@ -1,0 +1,187 @@
+import { Application, Assets, Container, Graphics } from 'pixi.js';
+import { EntityLayer } from './entities';
+import { Input } from './input';
+import { screenDirToWorld, worldToScreen } from './sim/iso';
+import { ItemId, TUNING, WeaponId } from './sim/items';
+import { generateMap, insideBuilding } from './sim/map';
+import { createState, deserialize, GameState, serialize } from './sim/state';
+import { darkness, dayNumber, equip, step, useItem } from './sim/step';
+import { playerNoise } from './sim/zombie';
+import { Animator } from './anim/driver';
+import { SURVIVORS } from './anim/look';
+import { Puppet } from './anim/puppet';
+import { Atmosphere } from './atmosphere';
+import { Sfx } from './audio';
+import { buildProps } from './props';
+import { buildWorld, GroundTex } from './world';
+
+const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.85, high: 1 };
+const SAVE_KEY = 'deadwater.save.v1';
+
+export interface Hud {
+  hp: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
+  day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; fps: number; zoom: number;
+  toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean;
+}
+export interface Controller {
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
+}
+
+export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
+  // ?q=battery|balanced|high picks the render-resolution scale (default balanced)
+  const scale = PRESETS[new URLSearchParams(location.search).get('q') ?? 'balanced'] ?? PRESETS.balanced;
+  const app = new Application();
+  await app.init({
+    resizeTo: window, background: 0x0e1513, antialias: false,
+    resolution: Math.min(window.devicePixelRatio || 1, 2) * scale, autoDensity: true, preference: 'webgl',
+  });
+  host.appendChild(app.canvas);
+
+  const map = generateMap();
+  const tex: GroundTex = {};
+  await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
+    try { const t = await Assets.load(`/tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
+  }));
+  const { ground, objects, roofs, windows } = buildWorld(map, tex);
+  buildProps(objects, map.props);
+  const world = new Container();
+  world.addChild(ground, objects);
+  const ents = new EntityLayer(objects);
+  const night = new Graphics();
+  const ui = new Graphics();
+  const qp = new URLSearchParams(location.search);
+  const atmos = new Atmosphere(app, world, map, windows, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
+  app.stage.addChild(world, atmos.fog, atmos.rain, night, atmos.lights, atmos.vignette, ui);
+
+  const input = new Input(app.canvas);
+  const sfx = new Sfx();
+  const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
+  window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
+  const saved = deserialize(localStorage.getItem(SAVE_KEY));
+  let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
+  const resumed = !!saved;
+  if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
+  const pAnim = new Animator('player');
+  let pPuppet = new Puppet(SURVIVORS[s.player.look] ?? SURVIVORS[0]);
+  objects.addChild(pPuppet.container);
+  const setLook = () => { // new game may pick a different survivor
+    pPuppet.destroy(); pPuppet = new Puppet(SURVIVORS[s.player.look] ?? SURVIVORS[0]); objects.addChild(pPuppet.container); pAnim.reset();
+  };
+  let pLX = s.player.x, pLY = s.player.y;
+  let cam = worldToScreen(s.player.x, s.player.y);
+  let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
+  let toasts: { id: number; text: string; t: number }[] = [];
+  let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
+  const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
+  const save = () => { if (s.dead) localStorage.removeItem(SAVE_KEY); else localStorage.setItem(SAVE_KEY, serialize(s)); };
+
+  const ctl: Controller = {
+    toggleMute: () => sfx.setMuted(!sfx.muted),
+    use: (id) => { for (const e of useItem(s, id)) if (e.t === 'msg') toast(e.text); },
+    equip: (w) => equip(s, w),
+    interact: () => { interactQ = true; },
+    attackHeld: (on) => { input.touchAttack = on; },
+    restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); setLook(); },
+  };
+  const hotkeys: Record<string, () => void> = {
+    e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
+    m: ctl.toggleMute, q: () => ctl.equip(s.weapon === 'bat' ? 'pistol' : s.weapon === 'pistol' ? 'fists' : 'bat'), r: () => s.dead && ctl.restart(),
+  };
+  input.onKey = (k) => hotkeys[k]?.();
+  const persist = () => save();
+  document.addEventListener('visibilitychange', persist);
+  window.addEventListener('pagehide', persist);
+
+  const handle = (ev: ReturnType<typeof step>) => {
+    for (const e of ev) {
+      if (e.t === 'swing') { sfx.swing(); pAnim.trigger('swing'); }
+      else if (e.t === 'hit') sfx.hit();
+      else if (e.t === 'kill') sfx.kill();
+      else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
+      if (e.t === 'loot') {
+        sfx.loot();
+        const txt = Object.entries(e.items).map(([k, n]) => `${n}x ${k}`).join(', ');
+        toast(txt ? `Found ${txt}` : 'Empty');
+      } else if (e.t === 'msg') { toast(e.text); if (e.text.startsWith('Used')) sfx.use(); }
+      else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
+      else if (e.t === 'hurt') { flash = 0.35; sfx.hurt(); pAnim.trigger('hurt'); }
+      else if (e.t === 'death') { toast('You died'); save(); sfx.death(); }
+    }
+  };
+
+  app.ticker.add((t) => {
+    const frameDt = Math.min(t.deltaMS / 1000, 0.1);
+    acc += frameDt;
+    let guard = 5; // clamp steps per frame so a stall cannot spiral
+    while (acc >= TUNING.dt && guard-- > 0) {
+      const d = input.direction();
+      const w = screenDirToWorld(d.x, d.y);
+      const mag = Math.min(1, Math.hypot(d.x, d.y));
+      handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld, interact: interactQ }));
+      interactQ = false;
+      acc -= TUNING.dt;
+    }
+    if (guard <= 0) acc = 0;
+    const p = s.player;
+    const moved = Math.hypot(p.x - lastX, p.y - lastY); lastX = p.x; lastY = p.y;
+    if (!s.dead && moved > 0 && moved < 1) { // ignore teleports (restart/load)
+      stride += moved;
+      const mag = Math.min(1, Math.hypot(input.direction().x, input.direction().y));
+      if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; sfx.footstep(playerNoise(mag)); }
+    }
+    groanT -= frameDt;
+    if (groanT <= 0 && !s.dead) { // distant idle groans so the street feels inhabited
+      groanT = 5 + Math.random() * 6;
+      const z = s.zombies[Math.floor(Math.random() * s.zombies.length)];
+      if (z) sfx.groan(Math.hypot(z.x - p.x, z.y - p.y) * 1.4, (z.x - p.x) / 14);
+    }
+
+    const sp = worldToScreen(p.x, p.y);
+    const pm = Math.hypot(p.x - pLX, p.y - pLY); pLX = p.x; pLY = p.y;
+    const pp = pAnim.update(frameDt, { moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon, dead: s.dead });
+    pPuppet.update(pp, p.fx, p.fy);
+    pPuppet.container.position.set(sp.x, sp.y);
+    pPuppet.container.zIndex = p.x + p.y;
+    pPuppet.container.alpha = p.hurtT > 0 && Math.floor(p.hurtT * 20) % 2 === 0 ? 0.55 : 1;
+    for (const r of roofs) { // roofs fade out while the player is inside
+      const target = insideBuilding(r.b, p.x, p.y) ? 0 : 1;
+      r.g.alpha += (target - r.g.alpha) * (1 - Math.exp(-10 * frameDt));
+    }
+    let near: number | null = null, nd = 1.4;
+    for (const c of s.containers) { const d = Math.hypot(c.x - p.x, c.y - p.y); if (!c.looted && d <= nd) { near = c.id; nd = d; } }
+    ents.sync(s, roofs, frameDt, near);
+
+    const k = 1 - Math.exp(-8 * frameDt);
+    cam = { x: cam.x + (sp.x - cam.x) * k, y: cam.y + (sp.y - cam.y) * k };
+    world.scale.set(input.zoom);
+    world.position.set(app.screen.width / 2 - cam.x * input.zoom, app.screen.height / 2 - cam.y * input.zoom);
+
+    night.clear();
+    const dk = darkness(s);
+    night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
+    if (dk > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x070d22, alpha: dk * 0.62 });
+    atmos.update(frameDt, dk, world, p.x, p.y);
+    sfx.setNight(dk);
+    flash = Math.max(0, flash - frameDt);
+    if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
+    ui.clear();
+    const v = input.stickView;
+    if (v.active) {
+      ui.circle(v.origin.x, v.origin.y, 60).stroke({ color: 0xffffff, alpha: 0.35, width: 3 });
+      ui.circle(v.knob.x, v.knob.y, 26).fill({ color: 0xffffff, alpha: 0.4 });
+    }
+
+    toasts = toasts.map((x) => ({ ...x, t: x.t - frameDt })).filter((x) => x.t > 0);
+    frames++; fpsAcc += frameDt; hudAcc += frameDt; saveAcc += frameDt;
+    if (fpsAcc >= 0.5) { fps = Math.round(frames / fpsAcc); frames = 0; fpsAcc = 0; }
+    if (saveAcc >= 5) { saveAcc = 0; save(); }
+    if (hudAcc >= 0.1) {
+      hudAcc = 0;
+      onHud({
+        hp: p.hp, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
+        dead: s.dead, secs: s.time, canLoot: near !== null, fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted,
+      });
+    }
+  });
+  return { app, ctl };
+}

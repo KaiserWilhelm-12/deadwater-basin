@@ -1,0 +1,88 @@
+import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { PAL } from './palette';
+import { worldToScreen } from './sim/iso';
+import { GameMap } from './sim/map';
+import type { Window } from './world';
+
+function radialTexture(stops: [number, string][], size = 128): Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  for (const [o, col] of stops) g.addColorStop(o, col);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  return Texture.from(c);
+}
+
+const RAIN_COUNT: Record<string, number> = { battery: 45, balanced: 100, high: 180 };
+
+/** Rain, puddle ripples, fog, lamp/window light pools and the vignette. Light is additive sprites (no screen filters: iPad fill-rate). */
+export class Atmosphere {
+  readonly fog = new Container();
+  readonly rain = new Graphics();
+  readonly lights = new Container();
+  readonly vignette: Sprite;
+  private ripples = new Graphics();
+  private lampGlows: Sprite[] = [];
+  private windowGlows: Sprite[] = [];
+  private streaks: { x: number; y: number; l: number; v: number }[] = [];
+  private fogPuffs: { s: Sprite; vx: number }[] = [];
+  private puddles: { x: number; y: number; v: number }[];
+  private t = 0;
+  private self: Sprite;
+
+  constructor(private app: Application, world: Container, map: GameMap, windows: Window[], quality: string, rainOn: boolean) {
+    world.addChildAt(this.ripples, 1); // above ground, below objects
+    const glow = radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]);
+    const vig = radialTexture([[0, 'rgba(5,8,12,0)'], [0.62, 'rgba(5,8,12,0)'], [1, 'rgba(5,8,12,0.62)']], 256);
+    this.vignette = new Sprite(vig);
+    this.puddles = map.props.filter((p) => p.kind === 'puddle');
+    for (const p of map.props) if (p.kind === 'lamp') {
+      const s = worldToScreen(p.x, p.y);
+      const pool = new Sprite(glow); pool.anchor.set(0.5); pool.tint = PAL.sodium; pool.blendMode = 'add'; pool.position.set(s.x, s.y); pool.scale.set(3.4, 1.7);
+      const head = new Sprite(glow); head.anchor.set(0.5); head.tint = 0xffd79a; head.blendMode = 'add'; head.position.set(s.x + 11, s.y - 62); head.scale.set(0.7);
+      this.lights.addChild(pool, head); this.lampGlows.push(pool, head);
+    }
+    for (const w of windows) {
+      const g = new Sprite(glow); g.anchor.set(0.5); g.tint = PAL.windowLit; g.blendMode = 'add'; g.position.set(w.x, w.y); g.scale.set(0.55);
+      this.lights.addChild(g); this.windowGlows.push(g);
+    }
+    this.self = new Sprite(glow); this.self.anchor.set(0.5); this.self.tint = 0xffe2b0; this.self.blendMode = 'add'; this.self.scale.set(3.2, 2.4); this.self.alpha = 0.55;
+    this.lights.addChild(this.self);
+    this.lights.alpha = 0;
+    const n = rainOn ? RAIN_COUNT[quality] ?? 100 : 0;
+    for (let i = 0; i < n; i++) this.streaks.push({ x: Math.random() * 2000, y: Math.random() * 1200, l: 10 + Math.random() * 12, v: 700 + Math.random() * 400 });
+    for (let i = 0; i < 7; i++) {
+      const s = new Sprite(glow); s.anchor.set(0.5); s.tint = PAL.fog; s.alpha = 0.1; s.scale.set(5 + Math.random() * 4);
+      s.position.set(Math.random() * 1600, Math.random() * 900);
+      this.fog.addChild(s); this.fogPuffs.push({ s, vx: 8 + Math.random() * 14 });
+    }
+  }
+
+  /** dark: 0 day..1 night. world: for mirroring camera. (px,py) player world pos for ripple culling. */
+  update(dt: number, dark: number, world: Container, px: number, py: number) {
+    this.t += dt;
+    const W = this.app.screen.width, H = this.app.screen.height;
+    this.lights.position.set(world.position.x, world.position.y); this.lights.scale.set(world.scale.x, world.scale.y);
+    this.lights.alpha = Math.min(1, dark * 1.1);
+    const ps = worldToScreen(px, py); this.self.position.set(ps.x, ps.y - 20); // keeps the player readable at night
+    const flick = 0.92 + Math.sin(this.t * 7) * 0.03;
+    for (const s of this.lampGlows) s.alpha = flick;
+    this.vignette.width = W; this.vignette.height = H;
+    for (const f of this.fogPuffs) { f.s.x += f.vx * dt; if (f.s.x > W + 400) f.s.x = -400; f.s.y = Math.min(f.s.y, H + 200); }
+    this.rain.clear();
+    for (const r of this.streaks) {
+      r.y += r.v * dt; r.x -= r.v * 0.18 * dt;
+      if (r.y > H) { r.y = -20; r.x = Math.random() * (W + 300); } else if (r.x < -20) r.x = W + 20;
+      this.rain.moveTo(r.x, r.y).lineTo(r.x - r.l * 0.18, r.y + r.l);
+    }
+    if (this.streaks.length) this.rain.stroke({ color: 0xaebdc4, alpha: 0.28, width: 1 });
+    this.ripples.clear();
+    for (const p of this.puddles) {
+      if (Math.abs(p.x - px) > 14 || Math.abs(p.y - py) > 14) continue;
+      const ph = (this.t * 0.8 + p.v * 0.29 + p.x) % 1, s = worldToScreen(p.x, p.y), r = 2 + ph * 9;
+      this.ripples.ellipse(s.x, s.y, r, r / 2).stroke({ color: 0xdbe6ec, alpha: (1 - ph) * 0.5, width: 1 });
+    }
+  }
+}
