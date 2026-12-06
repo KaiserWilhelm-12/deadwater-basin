@@ -111,6 +111,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
   { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
+  let lookX = 0, lookY = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
@@ -155,11 +156,15 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     }
   };
 
+  const perf = { js: [] as number[], sim: [] as number[], chunk: [] as number[] };
+  if (import.meta.env.DEV) (window as unknown as { __dwperf: typeof perf }).__dwperf = perf;
   app.ticker.add((t) => {
+    const tf0 = performance.now();
     const frameDt = Math.min(t.deltaMS / 1000, 0.1);
     acc += frameDt;
     let guard = 5; // clamp steps per frame so a stall cannot spiral
     while (acc >= TUNING.dt && guard-- > 0) {
+      const ts0 = performance.now();
       ip.snap(s);
       const d = input.direction();
       const w = screenDirToWorld(d.x, d.y);
@@ -167,6 +172,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld, interact: interactQ }));
       interactQ = false;
       acc -= TUNING.dt;
+      perf.sim.push(performance.now() - ts0);
     }
     if (guard <= 0) acc = 0;
     ip.alpha = Math.min(1, acc / TUNING.dt);
@@ -203,11 +209,16 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     pPuppet.container.visible = !p.driving; // the driver is inside the car
 
     const k = 1 - Math.exp(-9 * frameDt);
-    cam = { x: cam.x + (sp.x - cam.x) * k, y: cam.y + (sp.y - cam.y) * k };
+    // look a little ahead of where the player is heading (smoothed): you see what you are walking into, and the camera never lags behind a sprint
+    const va = worldToScreen(p.vx ?? 0, p.vy ?? 0), kl = 1 - Math.exp(-4 * frameDt);
+    lookX += (va.x * 0.22 - lookX) * kl; lookY += (va.y * 0.22 - lookY) * kl;
+    cam = { x: cam.x + (sp.x + lookX - cam.x) * k, y: cam.y + (sp.y + lookY - cam.y) * k };
     world.scale.set(input.zoom);
     { // stream chunks around the camera: tiles covered by the screen, plus a margin
       const ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / input.zoom / 64 + app.screen.height / 2 / input.zoom / 32 + 2;
+      const tc0 = performance.now(), n0 = cw.loaded;
       cw.update(ct.x, ct.y, a, 1);
+      if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
     world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom), snap(app.screen.height / 2 - cam.y * input.zoom));
@@ -238,6 +249,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '',
       });
     }
+    perf.js.push(performance.now() - tf0); if (perf.js.length > 4000) { perf.js.splice(0, 2000); perf.sim.splice(0, 4000); }
   });
   return { app, ctl };
 }
