@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js';
+import { Graphics } from 'pixi.js';
 import { shade } from './palette';
 import { worldToScreen } from './sim/iso';
 import { Prop } from './sim/map';
@@ -14,8 +14,9 @@ function box(g: Graphics, w: number, d: number, h: number, col: number) {
 
 const CAR_COLS = [0x7a4435, 0x3f5560, 0x585e52, 0x6a6258, 0x4a4a58];
 
-/** Builds the decor/solid prop sprites into `objects` (puddles + litter are baked into the ground elsewhere). */
-export function buildProps(objects: Container, props: Prop[]) {
+/** Builds the decor/solid prop Graphics (puddles + litter are baked into the ground elsewhere). The caller adds and destroys them. */
+export function buildProps(props: Prop[]): Graphics[] {
+  const out: Graphics[] = [];
   for (const p of props) {
     const s = worldToScreen(p.x, p.y);
     const g = new Graphics();
@@ -39,9 +40,19 @@ export function buildProps(objects: Container, props: Prop[]) {
       box(g, w, d, 11, col);
       box(g, w * 0.55, d * 0.55, 8, shade(col, 0.8)); // cabin: darker so it reads as glass-ish
       g.y -= 0;
+    } else if (p.kind === 'tree') {
+      const h = 46 + p.v * 9, k = shade(0x2c4a34, 0.85 + p.v * 0.08);
+      g.ellipse(0, 0, 9, 4.5).fill({ color: 0x000000, alpha: 0.28 });
+      g.rect(-2, -10, 4, 10).fill(0x3a2c22);
+      for (let i = 0; i < 3; i++) { const w = 15 - i * 3.5, y = -8 - i * (h / 4.2); g.poly([-w, y, w, y, 0, y - h / 2.2]).fill(shade(k, 0.8 + i * 0.16)); }
+    } else if (p.kind === 'rock') {
+      g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
+      g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);
+      g.poly([3, -15, 10, -4, 8, 0, 1, 0]).fill(0x505456);
     } else continue;
     g.position.set(s.x, s.y);
     g.zIndex = p.x + p.y;
-    objects.addChild(g);
+    out.push(g);
   }
+  return out;
 }

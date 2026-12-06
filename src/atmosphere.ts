@@ -1,7 +1,7 @@
 import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { PAL } from './palette';
 import { worldToScreen } from './sim/iso';
-import { GameMap } from './sim/map';
+import type { Prop } from './sim/map';
 import type { Window } from './world';
 
 function radialTexture(stops: [number, string][], size = 128): Texture {
@@ -24,32 +24,20 @@ export class Atmosphere {
   readonly lights = new Container();
   readonly vignette: Sprite;
   private ripples = new Graphics();
-  private lampGlows: Sprite[] = [];
-  private windowGlows: Sprite[] = [];
+  private chunkGlows = new Map<number, Sprite[]>();
+  private chunkPuddles = new Map<number, Prop[]>();
   private genGlows = new Map<number, Sprite>();
   private glowTex: Texture;
   private streaks: { x: number; y: number; l: number; v: number }[] = [];
   private fogPuffs: { s: Sprite; vx: number }[] = [];
-  private puddles: { x: number; y: number; v: number }[];
   private t = 0;
 
-  constructor(private app: Application, world: Container, map: GameMap, windows: Window[], quality: string, rainOn: boolean) {
+  constructor(private app: Application, world: Container, quality: string, rainOn: boolean) {
     world.addChildAt(this.ripples, 1); // above ground, below objects
     const glow = radialTexture([[0, 'rgba(255,255,255,1)'], [0.35, 'rgba(255,255,255,0.45)'], [1, 'rgba(255,255,255,0)']]);
     this.glowTex = glow;
     const vig = radialTexture([[0, 'rgba(5,8,12,0)'], [0.62, 'rgba(5,8,12,0)'], [1, 'rgba(5,8,12,0.62)']], 256);
     this.vignette = new Sprite(vig);
-    this.puddles = map.props.filter((p) => p.kind === 'puddle');
-    for (const p of map.props) if (p.kind === 'lamp') {
-      const s = worldToScreen(p.x, p.y);
-      const pool = new Sprite(glow); pool.anchor.set(0.5); pool.tint = PAL.sodium; pool.blendMode = 'add'; pool.position.set(s.x, s.y); pool.scale.set(3.4, 1.7);
-      const head = new Sprite(glow); head.anchor.set(0.5); head.tint = 0xffd79a; head.blendMode = 'add'; head.position.set(s.x + 11, s.y - 62); head.scale.set(0.7);
-      this.lights.addChild(pool, head); this.lampGlows.push(pool, head);
-    }
-    for (const w of windows) {
-      const g = new Sprite(glow); g.anchor.set(0.5); g.tint = PAL.windowLit; g.blendMode = 'add'; g.position.set(w.x, w.y); g.scale.set(0.55);
-      this.lights.addChild(g); this.windowGlows.push(g);
-    }
     this.lights.alpha = 0;
     const n = rainOn ? RAIN_COUNT[quality] ?? 100 : 0;
     for (let i = 0; i < n; i++) this.streaks.push({ x: Math.random() * 2000, y: Math.random() * 1200, l: 10 + Math.random() * 12, v: 700 + Math.random() * 400 });
@@ -60,6 +48,26 @@ export class Atmosphere {
     }
   }
 
+  /** Street lamps and lit windows of a chunk that just streamed in. */
+  addChunk(key: number, c: { lamps: { x: number; y: number }[]; windows: Window[]; puddles: Prop[] }) {
+    const out: Sprite[] = [];
+    for (const p of c.lamps) {
+      const s = worldToScreen(p.x, p.y);
+      const pool = new Sprite(this.glowTex); pool.anchor.set(0.5); pool.tint = PAL.sodium; pool.blendMode = 'add'; pool.position.set(s.x, s.y); pool.scale.set(3.4, 1.7);
+      const head = new Sprite(this.glowTex); head.anchor.set(0.5); head.tint = 0xffd79a; head.blendMode = 'add'; head.position.set(s.x + 11, s.y - 62); head.scale.set(0.7);
+      this.lights.addChild(pool, head); out.push(pool, head);
+    }
+    for (const w of c.windows) {
+      const g = new Sprite(this.glowTex); g.anchor.set(0.5); g.tint = PAL.windowLit; g.blendMode = 'add'; g.position.set(w.x, w.y); g.scale.set(0.55);
+      this.lights.addChild(g); out.push(g);
+    }
+    this.chunkGlows.set(key, out); this.chunkPuddles.set(key, c.puddles);
+  }
+  removeChunk(key: number) {
+    for (const g of this.chunkGlows.get(key) ?? []) g.destroy();
+    this.chunkGlows.delete(key); this.chunkPuddles.delete(key);
+  }
+
   /** dark: 0 day..1 night. world: for mirroring camera. (px,py) player world pos for ripple culling. */
   update(dt: number, dark: number, world: Container, px: number, py: number, gens: { id: number; x: number; y: number; on: boolean }[] = []) {
     this.t += dt;
@@ -67,7 +75,7 @@ export class Atmosphere {
     this.lights.position.set(world.position.x, world.position.y); this.lights.scale.set(world.scale.x, world.scale.y);
     this.lights.alpha = Math.min(1, dark * 1.1);
     const flick = 0.92 + Math.sin(this.t * 7) * 0.03;
-    for (const s of this.lampGlows) s.alpha = flick;
+    for (const list of this.chunkGlows.values()) for (const s of list) s.alpha = s.scale.x > 1 ? flick : 0.92 + Math.sin(this.t * 3 + s.x) * 0.04;
     const liveGens = new Set(gens.map((g) => g.id));
     for (const [id, sp] of this.genGlows) if (!liveGens.has(id)) { sp.destroy(); this.genGlows.delete(id); } // ids restart with a new game
     for (const g of gens) { // a running generator lights its room (warm additive pool, like the lamps)
@@ -86,7 +94,7 @@ export class Atmosphere {
     }
     if (this.streaks.length) this.rain.stroke({ color: 0xaebdc4, alpha: 0.28, width: 1 });
     this.ripples.clear();
-    for (const p of this.puddles) {
+    for (const list of this.chunkPuddles.values()) for (const p of list) {
       if (Math.abs(p.x - px) > 14 || Math.abs(p.y - py) > 14) continue;
       const ph = (this.t * 0.8 + p.v * 0.29 + p.x) % 1, s = worldToScreen(p.x, p.y), r = 2 + ph * 9;
       this.ripples.ellipse(s.x, s.y, r, r / 2).stroke({ color: 0xdbe6ec, alpha: (1 - ph) * 0.5, width: 1 });

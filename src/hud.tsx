@@ -1,5 +1,5 @@
-import { CSSProperties, useEffect, useState } from 'react';
-import type { Controller, Hud } from './game';
+import { CSSProperties, useEffect, useRef, useState } from 'react';
+import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
 import { ITEM_NAMES, ItemId, RECIPES, TUNING } from './sim/items';
 
@@ -24,11 +24,69 @@ function Bar({ label, v, color }: { label: string; v: number; color: string }) {
 
 const USABLE: [ItemId, string][] = [['canned', '1'], ['water', '2'], ['bandage', '3']];
 
+/** Zoomable, pannable regional map: terrain image, labels, the player, and only the chunks already visited are bright. */
+function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const view = useRef({ zoom: 2.2, cx: 0, cy: 0, init: false });
+  useEffect(() => {
+    const cv = ref.current!, ctx = cv.getContext('2d')!;
+    const v = view.current;
+    if (!v.init) { const p = info.player(); v.cx = p.x; v.cy = p.y; v.init = true; }
+    let raf = 0, drag: { x: number; y: number } | null = null, pinch = 0;
+    const pts = new Map<number, { x: number; y: number }>();
+    const draw = () => {
+      const W = (cv.width = cv.clientWidth), H = (cv.height = cv.clientHeight);
+      ctx.fillStyle = '#0b100e'; ctx.fillRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = false;
+      const z = v.zoom, ox = W / 2 - v.cx * z, oy = H / 2 - v.cy * z;
+      ctx.drawImage(info.img, ox, oy, info.size * z, info.size * z);
+      const cpr = Math.ceil(info.size / 16), seen = info.seen();
+      ctx.fillStyle = 'rgba(8,12,10,0.72)';
+      for (let cy = 0; cy < cpr; cy++) for (let cx = 0; cx < cpr; cx++) if (!seen[cy * cpr + cx]) ctx.fillRect(ox + cx * 16 * z, oy + cy * 16 * z, 16 * z + 0.5, 16 * z + 0.5);
+      ctx.font = 'bold 12px monospace'; ctx.textAlign = 'center';
+      for (const p of info.places) {
+        if (p.kind !== 'town' && z < 2) continue;
+        const x = ox + p.x * z, y = oy + p.y * z;
+        ctx.fillStyle = p.kind === 'town' ? '#f2e6b8' : p.kind === 'water' ? '#8fc3e6' : '#cfd8d3';
+        ctx.fillText(p.name, x, y); }
+      ctx.fillStyle = '#e6c24a';
+      const pl = info.player(), px = ox + pl.x * z, py = oy + pl.y * z;
+      ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#e6c24a'; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + pl.fx * 14, py + pl.fy * 14); ctx.stroke();
+      ctx.fillStyle = '#9ad'; for (const c of info.cars()) { const cxp = Math.floor(c.x / 16), cyp = Math.floor(c.y / 16); if (seen[cyp * cpr + cxp]) ctx.fillRect(ox + c.x * z - 2, oy + c.y * z - 2, 4, 4); }
+      raf = requestAnimationFrame(draw);
+    };
+    draw();
+    const down = (e: PointerEvent) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY }; };
+    const move = (e: PointerEvent) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) v.zoom = Math.min(8, Math.max(0.9, v.zoom * (d / pinch))); pinch = d; drag = null; }
+      else if (drag) { v.cx -= (e.clientX - drag.x) / v.zoom; v.cy -= (e.clientY - drag.y) / v.zoom; drag = { x: e.clientX, y: e.clientY }; }
+    };
+    const up = (e: PointerEvent) => { pts.delete(e.pointerId); pinch = 0; drag = pts.size === 1 ? { ...[...pts.values()][0] } : null; };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); v.zoom = Math.min(8, Math.max(0.9, v.zoom * Math.exp(-e.deltaY * 0.002))); };
+    cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('wheel', wheel, { passive: false });
+    return () => { cancelAnimationFrame(raf); cv.removeEventListener('pointerdown', down); cv.removeEventListener('pointermove', move); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); cv.removeEventListener('wheel', wheel); };
+  }, [info]);
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: 'rgba(5,8,7,0.96)', pointerEvents: 'auto' }}>
+      <canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', touchAction: 'none' }} />
+      <div style={{ position: 'absolute', top: SAFE.top, left: SAFE.left, font: 'bold 16px monospace' }}>Region map <span style={{ opacity: 0.6, fontWeight: 'normal' }}>drag to pan, pinch or wheel to zoom. Dim areas are unexplored.</span></div>
+      <button style={{ ...btn, position: 'absolute', top: SAFE.top, right: SAFE.right, padding: '6px 16px' }} onPointerDown={onClose}>Close (N)</button>
+      <div style={{ position: 'absolute', bottom: 8, left: SAFE.left, opacity: 0.6, fontSize: 11 }}>{info.attribution}</div>
+    </div>
+  );
+}
+
 export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
   const mins = Math.floor(hud.secs / 60);
   const [craftOpen, setCraftOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(false);
+  const mapInfo = useRef<MapInfo | null>(null);
+  if (mapOpen) mapInfo.current ??= ctl().mapInfo();
   useEffect(() => { // C toggles the crafting panel on a keyboard
-    const on = (e: KeyboardEvent) => { if (e.key.toLowerCase() === 'c' && !e.repeat) setCraftOpen((o) => !o); };
+    const on = (e: KeyboardEvent) => { if (e.repeat) return; const k = e.key.toLowerCase(); if (k === 'c') setCraftOpen((o) => !o); else if (k === 'n') setMapOpen((o) => !o); else if (k === 'escape') setMapOpen(false); };
     window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on);
   }, []);
   const night = (hud.secs % TUNING.dayLength) / TUNING.dayLength > 0.65;
@@ -39,8 +97,10 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <Bar label="Food" v={hud.hunger} color="#c79a3a" />
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
         <div>Day {hud.day} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
+        {hud.place && <div style={{ color: '#f2e6b8' }}>{hud.place}</div>}
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>
+        <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => setMapOpen(true)}>Map (N)</button>
       </div>
       <div style={{ position: 'absolute', top: SAFE.top, right: SAFE.right, textAlign: 'right', pointerEvents: 'auto' }}>
         <div style={{ marginBottom: 4 }}>Weapon: {hud.weapon} (Q)</div>
@@ -80,8 +140,9 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         </div>
       )}
       {!touchOnly && <div style={{ position: 'absolute', left: SAFE.left, bottom: 8, opacity: 0.7 }}>
-        WASD/arrows move | M mute | Shift sneak | Space or click attack | E loot | 1-3 use | Q weapon | C craft | wheel zoom
+        WASD/arrows move | M mute | Shift sneak | Space or click attack | E loot | 1-3 use | Q weapon | C craft | N map | wheel zoom
       </div>}
+      {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}
       {hud.dead && (
         <div style={{ position: 'absolute', inset: 0, background: 'rgba(30,0,0,0.75)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, pointerEvents: 'auto', animation: 'deadfade 0.8s ease 1.2s both' }}>
           <div style={{ font: 'bold 40px monospace', color: '#e04a3a' }}>YOU DIED</div>

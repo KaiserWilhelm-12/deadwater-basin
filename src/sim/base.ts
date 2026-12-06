@@ -1,5 +1,5 @@
 import { ItemId, TUNING } from './items';
-import { GameMap, insideBuilding, isBlocked, moveWithCollision, nearestFree, Tile } from './map';
+import { buildingAtTile, GameMap, isBlocked, moveWithCollision, nearestFree, Tile } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -7,7 +7,10 @@ const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot
 const msg = (text: string): GameEvent => ({ t: 'msg', text });
 
 /** Door tile of a building (the gap in its south wall) and its centre. */
-export const doorOf = (b: { x: number; y: number }) => ({ tx: b.x + 2, ty: b.y + 4, cx: b.x + 2.5, cy: b.y + 4.5 });
+export const doorOf = (b: { x: number; y: number; door?: { x: number; y: number } }) => {
+  const tx = b.door ? b.door.x : b.x + 2, ty = b.door ? b.door.y : b.y + 4;
+  return { tx, ty, cx: tx + 0.5, cy: ty + 0.5 };
+};
 
 /** Barricades are solid Obstacle tiles on the shared map: a new game or a load must first put every door back to open floor. */
 export function resetDoors(m: GameMap) {
@@ -26,7 +29,7 @@ export function placeCars(s: GameState, m: GameMap) {
   }
 }
 
-const insideAny = (m: GameMap, x: number, y: number) => m.buildings.some((b) => insideBuilding(b, x, y));
+const insideAny = (m: GameMap, x: number, y: number) => buildingAtTile(m, x, y) >= 0;
 const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: number, r: number): T | null => {
   let best: T | null = null, bd = r;
   for (const o of list) { const d = dist(o, x, y); if (d <= bd) { best = o; bd = d; } }

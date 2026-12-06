@@ -1,9 +1,12 @@
 import { Application, Assets, Container, Graphics } from 'pixi.js';
 import { EntityLayer } from './entities';
 import { Input } from './input';
-import { screenDirToWorld, worldToScreen } from './sim/iso';
+import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId } from './sim/items';
-import { generateMap, insideBuilding } from './sim/map';
+import { buildingAtTile, GameMap, generateMap, insideBuilding } from './sim/map';
+import { rasterizeRegion, RegionData } from './sim/region';
+import { FRONT_RANGE_SEED } from './sim/regionSeed';
+import { buildMapImage } from './regionmap';
 import { createState, deserialize, GameState, repairPositions, serialize } from './sim/state';
 import { darkness, dayNumber, equip, step, useItem } from './sim/step';
 import { playerNoise } from './sim/zombie';
@@ -16,8 +19,7 @@ import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from '
 import { Interp } from './interp';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
-import { buildProps } from './props';
-import { buildWorld, GroundTex } from './world';
+import { ChunkWorld, GroundTex } from './world';
 
 const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.85, high: 1 };
 const SAVE_KEY = 'deadwater.save.v1';
@@ -27,9 +29,23 @@ export interface Hud {
   hp: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
+  place: string; attribution: string;
+}
+export interface MapInfo {
+  img: HTMLCanvasElement; size: number; places: { kind: string; name: string; x: number; y: number }[];
+  player: () => { x: number; y: number; fx: number; fy: number }; seen: () => Record<string, 1>; cars: () => { x: number; y: number }[]; attribution: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+}
+
+/** The nearest named place within reach, for the location readout. */
+function placeName(m: GameMap, x: number, y: number): string {
+  let best = '', bd = 26;
+  for (const p of m.places ?? []) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p.name; } }
+  const bi = buildingAtTile(m, x, y);
+  if (bi >= 0 && m.buildings[bi].name) return `${m.buildings[bi].name}${best ? ` · ${best}` : ''}`;
+  return best;
 }
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
@@ -44,33 +60,42 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   });
   host.appendChild(app.canvas);
 
-  const map = generateMap();
+  const qp = new URLSearchParams(location.search);
+  let map: GameMap;
+  if (qp.get('map') === 'town') map = generateMap();
+  else {
+    let data: RegionData = FRONT_RANGE_SEED;
+    try { const r = await fetch(`${import.meta.env.BASE_URL}region/front-range.json`); if (r.ok) data = (await r.json()) as RegionData; } catch { /* no imported extract: the hand-authored sketch is used */ }
+    map = rasterizeRegion(data);
+  }
+  const mapImg = buildMapImage(map);
   const tex: GroundTex = {};
   await loadCharAtlases(INFECTED_ATLASES);
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
     try { const t = await Assets.load(`${import.meta.env.BASE_URL}tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
   }));
-  const { ground, objects, roofs, windows } = buildWorld(map, tex);
-  buildProps(objects, map.props);
+  const cw = new ChunkWorld(map, tex);
+  const { objects, roofs } = cw;
   const world = new Container();
-  world.addChild(ground, objects);
+  world.addChild(cw.ground, objects);
   const ents = new EntityLayer(objects);
   const baseLayer = new BaseLayer(objects);
   const ip = new Interp();
   const night = new Graphics();
   const ui = new Graphics();
-  const qp = new URLSearchParams(location.search);
-  const atmos = new Atmosphere(app, world, map, windows, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
+  const atmos = new Atmosphere(app, world, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
+  cw.onLoad = (k, c) => atmos.addChunk(k, c); cw.onUnload = (k) => atmos.removeChunk(k);
   app.stage.addChild(world, atmos.fog, atmos.rain, night, atmos.lights, atmos.vignette, ui);
 
   const input = new Input(app.canvas);
   const sfx = new Sfx();
   const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
-  const saved = deserialize(localStorage.getItem(SAVE_KEY));
+  const saved0 = deserialize(localStorage.getItem(SAVE_KEY));
+  const saved = saved0 && saved0.map === (map.id ?? 'town') ? saved0 : null; // a save from another map cannot be loaded onto this one
   let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
   if (saved) repairPositions(saved, map);
-  if (saved && saved.cars.length === 0) placeCars(saved, map); // saves from before vehicles
+  if (saved && !map.id && saved.cars.length === 0) placeCars(saved, map); // saves from before vehicles
   applyBarricades(s, map);
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
@@ -85,6 +110,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   };
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
+  { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
@@ -100,6 +126,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
     attackHeld: (on) => { input.touchAttack = on; },
+    mapInfo: () => ({ img: mapImg, size: map.size, places: map.places ?? [], player: () => ({ x: s.player.x, y: s.player.y, fx: s.player.fx, fy: s.player.fy }), seen: () => s.seen ?? {}, cars: () => s.cars, attribution: map.attribution ?? '' }),
     restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
@@ -178,6 +205,10 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const k = 1 - Math.exp(-9 * frameDt);
     cam = { x: cam.x + (sp.x - cam.x) * k, y: cam.y + (sp.y - cam.y) * k };
     world.scale.set(input.zoom);
+    { // stream chunks around the camera: tiles covered by the screen, plus a margin
+      const ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / input.zoom / 64 + app.screen.height / 2 / input.zoom / 32 + 2;
+      cw.update(ct.x, ct.y, a, 1);
+    }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
     world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom), snap(app.screen.height / 2 - cam.y * input.zoom));
 
@@ -204,7 +235,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       hudAcc = 0;
       onHud({
         hp: p.hp, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
-        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced',
+        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '',
       });
     }
   });

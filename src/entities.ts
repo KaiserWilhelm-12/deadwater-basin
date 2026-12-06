@@ -12,7 +12,7 @@ type Roof = { b: Building; g: Graphics };
 interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
 interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
-const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26;
+const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26, SHOW_RADIUS = 42;
 
 /** Owns the Graphics/puppets for zombies, corpses, crates and shot effects. Created once; sync() only moves and poses. */
 export class EntityLayer {
@@ -34,9 +34,12 @@ export class EntityLayer {
   sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
     // things under an opaque roof are hidden (free fog of war)
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
-    const cLive = new Set(s.containers.map((c) => c.id));
+    const px = s.player.x, py = s.player.y;
+    const cLive = new Set<number>();
+    for (const c of s.containers) if (Math.abs(c.x - px) < SHOW_RADIUS && Math.abs(c.y - py) < SHOW_RADIUS) cLive.add(c.id); // only crates that can be on screen get a Graphics
     for (const [id, g] of this.cs) if (!cLive.has(id)) { g.destroy(); this.cs.delete(id); }
     for (const c of s.containers) {
+      if (!cLive.has(c.id)) continue;
       let g = this.cs.get(c.id);
       if (!g) {
         g = new Graphics();
@@ -53,7 +56,10 @@ export class EntityLayer {
     }
 
     const live = new Set<number>();
+    const alive = new Set<number>();
     for (const z of s.zombies) {
+      alive.add(z.id);
+      if (Math.abs(z.x - px) > SHOW_RADIUS || Math.abs(z.y - py) > SHOW_RADIUS) continue; // dormant and far away: no puppet at all
       live.add(z.id);
       let e = this.zs.get(z.id);
       if (!e) {
@@ -89,6 +95,7 @@ export class EntityLayer {
     // zombies that left the sim died: keep the body and play the fall
     for (const [id, e] of this.zs) {
       if (live.has(id)) continue;
+      if (alive.has(id)) { this.zs.delete(id); e.bar.destroy(); e.puppet.destroy(); continue; } // walked out of range, not dead
       this.zs.delete(id); e.bar.destroy();
       this.corpses.push({ puppet: e.puppet, anim: e.anim, age: 0, x: e.lx, y: e.ly, fx: e.fx, fy: e.fy });
       e.puppet.container.zIndex = e.lx + e.ly - 0.3;

@@ -1,17 +1,21 @@
 import { Container, Graphics, Texture } from 'pixi.js';
 import { hash2, PAL, shade } from './palette';
 import { TILE_H, TILE_W, worldToScreen } from './sim/iso';
-import { Building, GameMap, Tile } from './sim/map';
+import { Building, buildingAtTile, GameMap, Prop, Tile } from './sim/map';
+import { buildProps } from './props';
 
 export const WALL_H = 44;
+export const CHUNK = 16;
 export interface Window { x: number; y: number; lit: boolean }
+export type GroundTex = Partial<Record<'asphalt' | 'moss' | 'gravel' | 'water', Texture>>;
+export type Roof = { b: Building; g: Graphics };
 
 const diamond = (g: Graphics, x: number, y: number) =>
   g.poly([x, y, x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x - TILE_W / 2, y + TILE_H / 2]);
 
 /** A point on a wall face. face 'L' = south face, 'R' = east face. u across 0..1, v up 0..1. (x,y) = tile top-diamond vertex before lifting. */
 function facePt(face: 'L' | 'R', x: number, y: number, u: number, v: number): [number, number] {
-  const top = y - WALL_H; // top diamond top vertex
+  const top = y - WALL_H;
   return face === 'L'
     ? [x - TILE_W / 2 + (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + WALL_H * (1 - v)]
     : [x + TILE_W / 2 - (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + WALL_H * (1 - v)];
@@ -19,109 +23,156 @@ function facePt(face: 'L' | 'R', x: number, y: number, u: number, v: number): [n
 const facePoly = (face: 'L' | 'R', x: number, y: number, u0: number, u1: number, v0: number, v1: number) =>
   [facePt(face, x, y, u0, v0), facePt(face, x, y, u1, v0), facePt(face, x, y, u1, v1), facePt(face, x, y, u0, v1)].flat();
 
-const buildingAt = (m: GameMap, x: number, y: number): number => m.buildings.findIndex((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h);
+const GRASS_BIOME = [PAL.grass, 0x5d5c3f, 0x2f4232, 0x585b5c]; // grass, dry prairie, forest floor, rock and scree
+const GRASS_ALT = [PAL.grassAlt, 0x666448, 0x364b38, 0x62666a];
 
-/** Builds static ground (one Graphics), depth-sorted wall blocks (zIndex = x+y) and fading roofs. */
-export type GroundTex = Partial<Record<'asphalt' | 'moss' | 'gravel' | 'water', Texture>>;
+interface Chunk {
+  cx: number; cy: number; ground: Graphics; walls: Graphics[]; roofs: Roof[]; props: Graphics[];
+  lamps: { x: number; y: number }[]; windows: Window[]; puddles: Prop[];
+}
 
-export function buildWorld(map: GameMap, tex: GroundTex = {}) {
-  const ground = new Graphics();
-  const objects = new Container();
-  objects.sortableChildren = true;
-  const windows: Window[] = [];
-  const { size, tiles } = map;
-  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? Tile.Wall : (tiles[y * size + x] as Tile));
+/** Streams the map in 16x16-tile chunks: only what the camera can see is built, one chunk per frame, so a large region costs what the screen costs. */
+export class ChunkWorld {
+  readonly ground = new Container();
+  readonly objects = new Container();
+  /** Live roofs of the loaded chunks (the array is mutated in place). */
+  readonly roofs: Roof[] = [];
+  private chunks = new Map<number, Chunk>();
+  private cpr: number;
+  /** Called after a chunk is built or dropped, so lights and ripples follow it. */
+  onLoad: (key: number, c: { lamps: { x: number; y: number }[]; windows: Window[]; puddles: Prop[] }) => void = () => {};
+  onUnload: (key: number) => void = () => {};
+  private byChunk: Prop[][];
 
-  for (let ty = 0; ty < size; ty++)
-    for (let tx = 0; tx < size; tx++) {
-      const t = at(tx, ty), s = worldToScreen(tx, ty), j = 0.92 + hash2(tx, ty) * 0.16;
-      const isRoad = t === Tile.Road;
-      const nearRoad = at(tx + 1, ty) === Tile.Road || at(tx - 1, ty) === Tile.Road || at(tx, ty + 1) === Tile.Road || at(tx, ty - 1) === Tile.Road;
-      let col: number;
-      if (isRoad) col = shade(PAL.road, j);
-      else if (t === Tile.Water) col = shade(PAL.water, j);
-      else if (t === Tile.Floor) col = shade(PAL.floor, j);
-      else if (nearRoad) col = shade(PAL.verge, j); // gravel/mud verge beside roads
-      else col = shade(hash2(tx + 7, ty) > 0.5 ? PAL.grass : PAL.grassAlt, j);
-      diamond(ground, s.x, s.y).fill(col);
-      // AI-generated surface grain over the flat palette fill (subtle: the palette stays the colour source)
-      const grain = isRoad ? tex.asphalt : t === Tile.Water ? tex.water : t === Tile.Floor ? undefined : nearRoad ? tex.gravel : tex.moss;
-      if (grain && t !== Tile.Wall) diamond(ground, s.x, s.y).fill({ texture: grain, textureSpace: 'global', alpha: 0.38 });
-      if (isRoad && ((tx % 16 === 8) !== (ty % 16 === 8))) { // centre-line dashes, skipped at intersections
-        const along = tx % 16 === 8 ? ty : tx;
-        if (along % 2 === 0) {
-          const dx = tx % 16 === 8 ? 0 : 1, dy = tx % 16 === 8 ? 1 : 0;
-          const a = worldToScreen(tx + 0.5 - dx * 0.3 - dy * 0.03, ty + 0.5 - dy * 0.3 - dx * 0.03), b = worldToScreen(tx + 0.5 + dx * 0.3 + dy * 0.03, ty + 0.5 + dy * 0.3 + dx * 0.03);
-          const c2 = worldToScreen(tx + 0.5 + dx * 0.3 - dy * 0.03, ty + 0.5 + dy * 0.3 - dx * 0.03), d2 = worldToScreen(tx + 0.5 - dx * 0.3 + dy * 0.03, ty + 0.5 - dy * 0.3 + dx * 0.03);
-          ground.poly([a.x, a.y, c2.x, c2.y, b.x, b.y, d2.x, d2.y]).fill({ color: PAL.roadLine, alpha: 0.55 });
-        }
-      }
-      if (t === Tile.Floor) { // plank seams
-        const a = worldToScreen(tx, ty + 0.5), b = worldToScreen(tx + 1, ty + 0.5);
-        ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x000000, alpha: 0.18, width: 1 });
-      }
-      if (t === Tile.Wall) {
-        const bi = buildingAt(map, tx, ty), b = bi >= 0 ? map.buildings[bi] : null;
-        const w = new Graphics();
-        const x = s.x, y = s.y - WALL_H;
-        const cedar = b ? PAL.cedar[bi % 3] : PAL.basalt;
-        const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
-        w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x - TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(lf);
-        w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x + TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(rf);
-        // horizontal siding lines on both faces
-        for (const face of ['L', 'R'] as const)
-          for (let k = 1; k < 6; k++) {
-            const [x0, y0] = facePt(face, x, s.y, 0, k / 6), [x1, y1] = facePt(face, x, s.y, 1, k / 6);
-            w.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.22, width: 1 });
-          }
-        diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
-        if (b) { // windows on exterior faces, never on the door column
-          const door = tx === b.x + 2 && ty === b.y + 4;
-          for (const [face, ex, ey] of [['L', 0, 1], ['R', 1, 0]] as const) {
-            if (door || buildingAt(map, tx + ex, ty + ey) === bi) continue; // exterior faces only
-            if (hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.45) continue;
-            const lit = hash2(tx, ty * 9 + 4) > 0.55;
-            w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35, 0.72)).fill(lit ? PAL.windowLit : PAL.window);
-            const [cx, cy] = facePt(face, x, s.y, 0.5, 0.53);
-            if (lit) windows.push({ x: cx, y: cy, lit });
-          }
-        }
-        w.zIndex = tx + ty + 1;
-        objects.addChild(w);
-      }
-    }
-
-  // puddles + litter baked into the ground (ripples are drawn live)
-  for (const p of map.props) {
-    const s = worldToScreen(p.x, p.y);
-    if (p.kind === 'puddle') {
-      const rx = 7 + p.v * 3;
-      ground.ellipse(s.x, s.y, rx, rx / 2).fill({ color: PAL.puddle, alpha: 0.4 });
-      ground.ellipse(s.x - rx * 0.2, s.y - 1, rx * 0.5, rx * 0.2).fill({ color: 0xcfdde4, alpha: 0.18 });
-    } else if (p.kind === 'litter') {
-      const cols = [0x8a8470, 0x5a6a72, 0x7a4a3a, 0x6a6a5a];
-      ground.rect(s.x, s.y, 3, 2).fill({ color: cols[p.v], alpha: 0.9 });
-      ground.rect(s.x + 6, s.y + 3, 2, 2).fill({ color: cols[(p.v + 1) % 4], alpha: 0.8 });
-    }
+  constructor(private map: GameMap, private tex: GroundTex = {}) {
+    this.objects.sortableChildren = true;
+    this.cpr = Math.ceil(map.size / CHUNK);
+    this.byChunk = Array.from({ length: this.cpr * this.cpr }, () => []);
+    for (const p of map.props) this.byChunk[Math.floor(p.y / CHUNK) * this.cpr + Math.floor(p.x / CHUNK)]?.push(p);
   }
 
-  const roofs = map.buildings.map((b, i) => {
-    const g = new Graphics();
-    const pt = (x: number, y: number) => { const s = worldToScreen(x, y); return [s.x, s.y - WALL_H]; };
-    const base = PAL.roofs[i % 3];
-    g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).fill(base);
-    for (let k = 1; k < b.w * 2; k++) { // corrugation / shingle lines running along y
-      const [x0, y0] = pt(b.x + k / 2, b.y), [x1, y1] = pt(b.x + k / 2, b.y + b.h);
-      g.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.2, width: 1 });
+  get loaded() { return this.chunks.size; }
+
+  /** Keep the chunks around tile (x, y) within `a` tiles loaded. `budget` chunks may be built this call (Infinity on first load). */
+  update(x: number, y: number, a: number, budget = 1) {
+    const x0 = Math.max(0, Math.floor((x - a) / CHUNK)), x1 = Math.min(this.cpr - 1, Math.floor((x + a) / CHUNK));
+    const y0 = Math.max(0, Math.floor((y - a) / CHUNK)), y1 = Math.min(this.cpr - 1, Math.floor((y + a) / CHUNK));
+    for (const [k, c] of this.chunks) if (c.cx < x0 - 1 || c.cx > x1 + 1 || c.cy < y0 - 1 || c.cy > y1 + 1) this.drop(k, c);
+    const want: [number, number, number][] = [];
+    for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (!this.chunks.has(cy * this.cpr + cx)) want.push([cx, cy, Math.hypot((cx + 0.5) * CHUNK - x, (cy + 0.5) * CHUNK - y)]);
+    want.sort((p, q) => p[2] - q[2]);
+    for (let i = 0; i < want.length && i < budget; i++) this.build(want[i][0], want[i][1]);
+  }
+
+  private drop(k: number, c: Chunk) {
+    this.chunks.delete(k);
+    c.ground.destroy(); for (const w of c.walls) w.destroy(); for (const p of c.props) p.destroy();
+    for (const r of c.roofs) { r.g.destroy(); const i = this.roofs.indexOf(r); if (i >= 0) this.roofs.splice(i, 1); }
+    this.onUnload(k);
+  }
+
+  private build(cx: number, cy: number) {
+    const map = this.map, tex = this.tex, { size, tiles } = map, key = cy * this.cpr + cx;
+    const at = (x: number, y: number) => (x < 0 || y < 0 || x >= size || y >= size ? Tile.Wall : (tiles[y * size + x] as Tile));
+    const ground = new Graphics(), walls = new Map<number, Graphics>(), windows: Window[] = [];
+    const tx0 = cx * CHUNK, ty0 = cy * CHUNK, tx1 = Math.min(size, tx0 + CHUNK), ty1 = Math.min(size, ty0 + CHUNK);
+    for (let ty = ty0; ty < ty1; ty++)
+      for (let tx = tx0; tx < tx1; tx++) {
+        const t = at(tx, ty), s = worldToScreen(tx, ty), j = 0.92 + hash2(tx, ty) * 0.16;
+        const isRoad = t === Tile.Road;
+        const nearRoad = at(tx + 1, ty) === Tile.Road || at(tx - 1, ty) === Tile.Road || at(tx, ty + 1) === Tile.Road || at(tx, ty - 1) === Tile.Road;
+        const bio = map.biome ? map.biome[ty * size + tx] : 0;
+        let col: number;
+        if (isRoad) col = shade(PAL.road, j);
+        else if (t === Tile.Water) col = shade(PAL.water, j);
+        else if (t === Tile.Floor) col = shade(PAL.floor, j);
+        else if (nearRoad && bio !== 2) col = shade(PAL.verge, j);
+        else col = shade(hash2(tx + 7, ty) > 0.5 ? GRASS_BIOME[bio] : GRASS_ALT[bio], j);
+        diamond(ground, s.x, s.y).fill(col);
+        const grain = isRoad ? tex.asphalt : t === Tile.Water ? tex.water : t === Tile.Floor ? undefined : nearRoad ? tex.gravel : tex.moss;
+        if (grain && t !== Tile.Wall) diamond(ground, s.x, s.y).fill({ texture: grain, textureSpace: 'global', alpha: 0.38 });
+        if (isRoad) { // centre-line dashes
+          let dx = 0, dy = 0;
+          if (map.dash) { const d = map.dash[ty * size + tx]; if (d === 1) dx = 1; else if (d === 2) dy = 1; }
+          else if ((tx % 16 === 8) !== (ty % 16 === 8) && (tx % 16 === 8 ? ty : tx) % 2 === 0) { dx = tx % 16 === 8 ? 0 : 1; dy = tx % 16 === 8 ? 1 : 0; }
+          if (dx || dy) {
+            const a = worldToScreen(tx + 0.5 - dx * 0.3 - dy * 0.03, ty + 0.5 - dy * 0.3 - dx * 0.03), b = worldToScreen(tx + 0.5 + dx * 0.3 + dy * 0.03, ty + 0.5 + dy * 0.3 + dx * 0.03);
+            const c2 = worldToScreen(tx + 0.5 + dx * 0.3 - dy * 0.03, ty + 0.5 + dy * 0.3 - dx * 0.03), d2 = worldToScreen(tx + 0.5 - dx * 0.3 + dy * 0.03, ty + 0.5 - dy * 0.3 + dx * 0.03);
+            ground.poly([a.x, a.y, c2.x, c2.y, b.x, b.y, d2.x, d2.y]).fill({ color: PAL.roadLine, alpha: 0.55 });
+          }
+        }
+        if (t === Tile.Floor) {
+          const a = worldToScreen(tx, ty + 0.5), b = worldToScreen(tx + 1, ty + 0.5);
+          ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x000000, alpha: 0.18, width: 1 });
+        }
+        if (t === Tile.Wall) {
+          const bi = buildingAtTile(map, tx, ty), b = bi >= 0 ? map.buildings[bi] : null, d = tx + ty;
+          let w = walls.get(d);
+          if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); }
+          const x = s.x, y = s.y - WALL_H;
+          const cedar = b ? PAL.cedar[bi % 3] : PAL.basalt;
+          const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
+          w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x - TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(lf);
+          w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x + TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(rf);
+          for (const face of ['L', 'R'] as const)
+            for (let k = 1; k < 6; k++) {
+              const [x0, y0] = facePt(face, x, s.y, 0, k / 6), [x1, y1] = facePt(face, x, s.y, 1, k / 6);
+              w.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.22, width: 1 });
+            }
+          diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
+          if (b) {
+            const door = b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4;
+            for (const [face, ex, ey] of [['L', 0, 1], ['R', 1, 0]] as const) {
+              if (door || buildingAtTile(map, tx + ex, ty + ey) === bi) continue;
+              if (hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.45) continue;
+              const lit = hash2(tx, ty * 9 + 4) > 0.55;
+              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35, 0.72)).fill(lit ? PAL.windowLit : PAL.window);
+              const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53);
+              if (lit) windows.push({ x: wx, y: wy, lit });
+            }
+          }
+        }
+      }
+    const props = this.byChunk[key] ?? [], lamps: { x: number; y: number }[] = [], puddles: Prop[] = [];
+    for (const p of props) {
+      const s = worldToScreen(p.x, p.y);
+      if (p.kind === 'puddle') {
+        const rx = 7 + p.v * 3;
+        ground.ellipse(s.x, s.y, rx, rx / 2).fill({ color: PAL.puddle, alpha: 0.4 });
+        ground.ellipse(s.x - rx * 0.2, s.y - 1, rx * 0.5, rx * 0.2).fill({ color: 0xcfdde4, alpha: 0.18 });
+        puddles.push(p);
+      } else if (p.kind === 'litter') {
+        const cols = [0x8a8470, 0x5a6a72, 0x7a4a3a, 0x6a6a5a];
+        ground.rect(s.x, s.y, 3, 2).fill({ color: cols[p.v], alpha: 0.9 });
+        ground.rect(s.x + 6, s.y + 3, 2, 2).fill({ color: cols[(p.v + 1) % 4], alpha: 0.8 });
+      } else if (p.kind === 'lamp') lamps.push({ x: p.x, y: p.y });
     }
-    for (let k = 0; k < 4; k++) { // weathering patches
-      const [px, py] = pt(b.x + 0.5 + hash2(i, k) * (b.w - 1), b.y + 0.5 + hash2(k, i + 9) * (b.h - 1));
-      g.ellipse(px, py, 10 + k * 3, 5 + k).fill({ color: hash2(i + k, 3) > 0.5 ? 0x8a4f33 : 0x2a3a2c, alpha: 0.35 });
-    }
-    g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).stroke({ color: shade(base, 0.45), width: 3 });
-    g.zIndex = b.x + b.w + b.y + b.h + 0.9;
-    objects.addChild(g);
-    return { b: b as Building, g };
-  });
-  return { ground, objects, roofs, windows };
+    const roofs: Roof[] = [];
+    map.buildings.forEach((b, i) => {
+      if (Math.floor(b.x / CHUNK) !== cx || Math.floor(b.y / CHUNK) !== cy) return;
+      const g = new Graphics();
+      const pt = (x: number, y: number) => { const s = worldToScreen(x, y); return [s.x, s.y - WALL_H]; };
+      const base = PAL.roofs[i % 3];
+      g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).fill(base);
+      for (let k = 1; k < b.w * 2; k++) {
+        const [x0, y0] = pt(b.x + k / 2, b.y), [x1, y1] = pt(b.x + k / 2, b.y + b.h);
+        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.2, width: 1 });
+      }
+      for (let k = 0; k < 4; k++) {
+        const [px, py] = pt(b.x + 0.5 + hash2(i, k) * (b.w - 1), b.y + 0.5 + hash2(k, i + 9) * (b.h - 1));
+        g.ellipse(px, py, 10 + k * 3, 5 + k).fill({ color: hash2(i + k, 3) > 0.5 ? 0x8a4f33 : 0x2a3a2c, alpha: 0.35 });
+      }
+      g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).stroke({ color: shade(base, 0.45), width: 3 });
+      g.zIndex = b.x + b.w + b.y + b.h + 0.9;
+      this.objects.addChild(g);
+      roofs.push({ b, g });
+    });
+    this.ground.addChild(ground);
+    for (const w of walls.values()) this.objects.addChild(w);
+    const pg = buildProps(props);
+    for (const g of pg) this.objects.addChild(g);
+    this.roofs.push(...roofs);
+    this.chunks.set(key, { cx, cy, ground, walls: [...walls.values()], roofs, props: pg, lamps, windows, puddles });
+    this.onLoad(key, { lamps, windows, puddles });
+  }
 }

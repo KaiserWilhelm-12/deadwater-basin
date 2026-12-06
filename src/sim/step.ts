@@ -2,7 +2,7 @@ import { ITEM_NAMES, ItemId, TUNING, WEAPONS, WeaponId } from './items';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
 import { interactBase, tickBase, useWorldItem } from './base';
-import { freeSpot, GameEvent, GameState, spawnZombie, Zombie } from './state';
+import { freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 
 export interface StepInput {
@@ -105,13 +105,26 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.thirst = Math.max(0, p.thirst - (dt * 100) / TUNING.thirstSecs);
   if (p.hunger <= 0 || p.thirst <= 0) p.hp -= TUNING.starveDps * dt;
 
-  for (const z of [...s.zombies]) updateZombie(s, m, z, dt, mag, ev);
+  if (m.id) {
+    s.seedT = (s.seedT ?? 0) - dt;
+    if (s.seedT <= 0) {
+      s.seedT = 0.5; seedAround(s, m);
+      const cpr = Math.ceil(m.size / 16), pcx = Math.floor(p.x / 16), pcy = Math.floor(p.y / 16), seen = (s.seen ??= {});
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (pcx + dx >= 0 && pcy + dy >= 0 && pcx + dx < cpr && pcy + dy < cpr) seen[(pcy + dy) * cpr + pcx + dx] = 1;
+    }
+  }
+  const act2 = TUNING.activeRadius * TUNING.activeRadius;
+  for (const z of s.zombies) { // far infected are dormant: no AI, no cost, no teleporting either
+    const dx = z.x - p.x, dy = z.y - p.y;
+    if (!m.id || dx * dx + dy * dy < act2) updateZombie(s, m, z, dt, mag, ev);
+  }
   s.noises = s.noises.map((n) => ({ ...n, t: n.t - dt })).filter((n) => n.t > 0);
 
   s.spawnT += dt;
   if (s.spawnT >= TUNING.respawnSecs) {
     s.spawnT = 0;
-    if (s.zombies.length < TUNING.zombieCap) { const f = freeSpot(s, m, 22, true); if (f) spawnZombie(s, f.x, f.y); }
+    let near = 0; for (const z of s.zombies) if (!m.id || Math.abs(z.x - p.x) < 40 && Math.abs(z.y - p.y) < 40) near++;
+    if (near < TUNING.zombieCap) { const f = freeSpot(s, m, 22, true); if (f) spawnZombie(s, f.x, f.y); }
   }
 
   if (p.hp <= 0) { p.hp = 0; s.dead = true; ev.push({ t: 'death' }); }

@@ -1,16 +1,27 @@
 export const MAP_SIZE = 64;
 export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5 }
-export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle';
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
-export interface Building { x: number; y: number; w: number; h: number }
-export interface GameMap { size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[] }
+export interface Building {
+  x: number; y: number; w: number; h: number;
+  /** Door tile on the south or east wall (older maps: the south wall, third column). */
+  door?: { x: number; y: number };
+  kind?: string; name?: string;
+}
+/** A named place for the map and the location readout. */
+export interface Place { kind: string; name: string; x: number; y: number }
+export interface GameMap {
+  size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[];
+  /** Region maps only: id (saves are tied to it), per-tile ground variety, road centre-line dashes (1 runs along x, 2 along y), places, start tile. */
+  id?: string; biome?: Uint8Array; dash?: Uint8Array; places?: Place[]; start?: { x: number; y: number }; attribution?: string;
+}
 
 export const insideBuilding = (b: Building, x: number, y: number) =>
   x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
 /** Smooth value noise in 0..1 (integer-lattice hash, smoothstep blend): makes marsh read as ponds, not a modular checkerboard. */
-function vnoise(x: number, y: number): number {
+export function vnoise(x: number, y: number): number {
   const lat = (i: number, j: number) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
   const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const a = lat(i, j) + (lat(i + 1, j) - lat(i, j)) * sx, b = lat(i, j + 1) + (lat(i + 1, j + 1) - lat(i, j + 1)) * sx;
@@ -42,6 +53,19 @@ export function generateMap(size = MAP_SIZE): GameMap {
   }
   for (let i = 0; i < size; i++) { set(i, 0, Tile.Wall); set(i, size - 1, Tile.Wall); set(0, i, Tile.Wall); set(size - 1, i, Tile.Wall); }
   return { size, tiles, buildings, props: placeProps(size, tiles, buildings) };
+}
+
+const gridCache = new WeakMap<GameMap, Int16Array>();
+/** Index of the building covering tile (x, y), or -1. A per-map lookup grid is built once: scanning every building per tile does not scale to a region. */
+export function buildingAtTile(m: GameMap, x: number, y: number): number {
+  let g = gridCache.get(m);
+  if (!g || g.length !== m.size * m.size) {
+    g = new Int16Array(m.size * m.size).fill(-1);
+    m.buildings.forEach((b, i) => { for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) if (xx >= 0 && yy >= 0 && xx < m.size && yy < m.size) g![yy * m.size + xx] = i; });
+    gridCache.set(m, g);
+  }
+  x = Math.floor(x); y = Math.floor(y);
+  return x < 0 || y < 0 || x >= m.size || y >= m.size ? -1 : g[y * m.size + x];
 }
 
 export const tileAt = (m: GameMap, x: number, y: number): Tile =>
