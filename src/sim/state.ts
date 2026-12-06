@@ -10,6 +10,8 @@ export interface Zombie {
   id: number; x: number; y: number; hp: number; mode: ZMode;
   tx: number; ty: number; timer: number; atkCd: number; stun: number; wind: number; repathT: number;
   path: Vec[]; fx: number; fy: number;
+  /** The last path search found no route (walled off); retries wait for `repathT`. */
+  noPath?: boolean;
 }
 export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>> }
 export interface Barricade { id: number; x: number; y: number; hp: number }

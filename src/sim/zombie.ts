@@ -90,16 +90,17 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   let gx = z.tx, gy = z.ty;
   if (!walkClear(m, z.x, z.y, z.tx, z.ty)) { // steer by walkability, not sight (water/obstacles block bodies, not eyes)
     z.repathT -= dt;
-    if (z.repathT <= 0 || (z.path.length === 0)) {
-      z.path = findPath(m, z.x, z.y, z.tx, z.ty) ?? [];
-      z.repathT = 0.5 + rand(s) * 0.4;
+    if (z.repathT <= 0 || (z.path.length === 0 && !z.noPath)) {
+      const found = findPath(m, z.x, z.y, z.tx, z.ty);
+      z.path = found ?? []; z.noPath = !found;
+      z.repathT = found ? 0.5 + rand(s) * 0.4 : 1.2 + rand(s) * 0.6; // walled off (barricade): do not re-run a failing search every tick
     }
     while (z.path.length && Math.hypot(z.path[0].x - z.x, z.path[0].y - z.y) < 0.35) z.path.shift();
     if (z.path.length) { gx = z.path[0].x; gy = z.path[0].y; }
     else if (z.mode === 'chase' && s.barricades.length) { // walled off: go and break the nearest barricade
       let bd = 25; for (const b of s.barricades) { const d2 = Math.hypot(b.x - z.x, b.y - z.y); if (d2 < bd) { bd = d2; gx = b.x; gy = b.y; } }
     }
-  } else z.path = [];
+  } else { z.path = []; z.noPath = false; }
 
   const vx = gx - z.x, vy = gy - z.y, vl = Math.hypot(vx, vy) || 1;
   let dx = (vx / vl) * speed * dt, dy = (vy / vl) * speed * dt;

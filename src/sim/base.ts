@@ -43,7 +43,8 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'f
     if (!b) return [msg('Stand by a door to barricade it')];
     const d = doorOf(b);
     if (s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return [msg('Already barricaded')];
-    if (dist({ x: d.cx, y: d.cy }, p.x, p.y) < 0.8) return [msg('Step back from the door first')];
+    const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9; // per-axis: a body corner in the tile would be trapped in the new wall
+    if (inBox(p) || s.zombies.some(inBox)) return [msg('Clear the doorway first')];
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
     m.tiles[d.ty * m.size + d.tx] = Tile.Obstacle; take();
     return [msg('Door barricaded')];

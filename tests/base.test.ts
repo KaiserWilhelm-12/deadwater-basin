@@ -21,6 +21,10 @@ describe('barricades', () => {
     createState(map, 1); // a new game reopens every door on the shared map
     expect(isBlocked(map, d.cx, d.cy)).toBe(false);
   });
+  it('refuse while someone stands in the doorway, even diagonally', () => {
+    const s = fresh(); s.inv.kit = 1; s.player.x = d.cx + 0.8; s.player.y = d.cy + 0.8; // corner overlaps the tile
+    expect(useItem(s, 'kit', map)[0]).toMatchObject({ text: 'Clear the doorway first' }); expect(s.barricades).toHaveLength(0);
+  });
   it('refuse when far from any door', () => {
     const s = fresh(); s.inv.kit = 1; s.player.x = 20.5; s.player.y = 30.5;
     expect(useItem(s, 'kit', map)[0]).toMatchObject({ text: 'Stand by a door to barricade it' }); expect(s.inv.kit).toBe(1);

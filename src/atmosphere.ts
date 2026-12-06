@@ -68,9 +68,12 @@ export class Atmosphere {
     this.lights.alpha = Math.min(1, dark * 1.1);
     const flick = 0.92 + Math.sin(this.t * 7) * 0.03;
     for (const s of this.lampGlows) s.alpha = flick;
+    const liveGens = new Set(gens.map((g) => g.id));
+    for (const [id, sp] of this.genGlows) if (!liveGens.has(id)) { sp.destroy(); this.genGlows.delete(id); } // ids restart with a new game
     for (const g of gens) { // a running generator lights its room (warm additive pool, like the lamps)
       let sp = this.genGlows.get(g.id);
-      if (!sp) { sp = new Sprite(this.glowTex); sp.anchor.set(0.5); sp.tint = 0xffd79a; sp.blendMode = 'add'; const w = worldToScreen(g.x, g.y); sp.position.set(w.x, w.y - 8); sp.scale.set(3.2, 2.2); this.lights.addChild(sp); this.genGlows.set(g.id, sp); }
+      if (!sp) { sp = new Sprite(this.glowTex); sp.anchor.set(0.5); sp.tint = 0xffd79a; sp.blendMode = 'add'; sp.scale.set(3.2, 2.2); this.lights.addChild(sp); this.genGlows.set(g.id, sp); }
+      const w = worldToScreen(g.x, g.y); sp.position.set(w.x, w.y - 8);
       sp.visible = g.on; sp.alpha = flick;
     }
     this.vignette.width = W; this.vignette.height = H;
