@@ -11,6 +11,64 @@ for o in list(bpy.data.objects):
     if o.name == 'Cube' or o.type in ('CAMERA', 'LIGHT'): bpy.data.objects.remove(o, do_unlink=True)
 rig = [o for o in bpy.data.objects if o.type == 'ARMATURE'][0]; sc = bpy.context.scene
 dw_cam.setup(sc)
+from mpfb_chars import CAST
+SPEC = CAST[name]
+
+def toon_mat(label, hexcol, steps=(0.55, 0.84, 1.0), face=None, zr=(1.6, 1.8), blood=0.0):
+    """Flat painted look: 3-band cel ramp x base colour (+ low-res painted face on the head front, + blood blotches for infected), shown via Emission."""
+    m = bpy.data.materials.new('toon_' + label); m.use_nodes = True; nt = m.node_tree; nt.nodes.clear(); N = nt.nodes.new; Lk = nt.links.new
+    def lin(v): return ((v / 255 + 0.055) / 1.055) ** 2.4 if v / 255 > 0.04045 else v / 255 / 12.92
+    rgba = lambda h: (lin((h >> 16) & 255), lin((h >> 8) & 255), lin(h & 255), 1.0)
+    out = N('ShaderNodeOutputMaterial'); em = N('ShaderNodeEmission'); df = N('ShaderNodeBsdfDiffuse'); s2r = N('ShaderNodeShaderToRGB'); ramp = N('ShaderNodeValToRGB'); mul = N('ShaderNodeMix')
+    ramp.color_ramp.interpolation = 'LINEAR'; els = ramp.color_ramp.elements; els[0].position = 0.18; els[0].color = (steps[0],) * 3 + (1,); els[1].position = 0.42; els[1].color = (steps[1],) * 3 + (1,)
+    e3 = els.new(0.72); e3.color = (steps[2],) * 3 + (1,)
+    Lk(df.outputs['BSDF'], s2r.inputs['Shader']); Lk(s2r.outputs['Color'], ramp.inputs['Fac'])
+    base = N('ShaderNodeRGB'); base.outputs[0].default_value = rgba(hexcol); basesock = base.outputs[0]
+    rest = N('ShaderNodeAttribute'); rest.attribute_name = 'rest'; rest.attribute_type = 'GEOMETRY'; sx = N('ShaderNodeSeparateXYZ'); Lk(rest.outputs['Vector'], sx.inputs['Vector'])
+    if face:
+        u = N('ShaderNodeMath'); u.operation = 'MULTIPLY_ADD'; u.inputs[1].default_value = 1 / 0.19; u.inputs[2].default_value = 0.5; Lk(sx.outputs['X'], u.inputs[0])
+        v = N('ShaderNodeMapRange'); v.inputs['From Min'].default_value = zr[0]; v.inputs['From Max'].default_value = zr[1]; Lk(sx.outputs['Z'], v.inputs['Value'])
+        uv = N('ShaderNodeCombineXYZ'); Lk(u.outputs['Value'], uv.inputs['X']); Lk(v.outputs['Result'], uv.inputs['Y'])
+        im = N('ShaderNodeTexImage'); im.interpolation = 'Closest'; im.extension = 'EXTEND'; im.image = bpy.data.images.load(face); Lk(uv.outputs['Vector'], im.inputs['Vector'])
+        g = [N('ShaderNodeMath') for _ in range(4)]
+        g[0].operation = 'LESS_THAN'; g[0].inputs[1].default_value = -0.03; Lk(sx.outputs['Y'], g[0].inputs[0])         # front of the head (MPFB faces -Y)
+        g[1].operation = 'GREATER_THAN'; g[1].inputs[1].default_value = zr[0] + 0.005; Lk(sx.outputs['Z'], g[1].inputs[0])
+        g[2].operation = 'LESS_THAN'; g[2].inputs[1].default_value = zr[1]; Lk(sx.outputs['Z'], g[2].inputs[0])
+        g[3].operation = 'MULTIPLY'; Lk(g[0].outputs['Value'], g[3].inputs[0]); Lk(g[1].outputs['Value'], g[3].inputs[1])
+        g4 = N('ShaderNodeMath'); g4.operation = 'MULTIPLY'; Lk(g[3].outputs['Value'], g4.inputs[0]); Lk(g[2].outputs['Value'], g4.inputs[1])
+        fm = N('ShaderNodeMix'); fm.data_type = 'RGBA'; Lk(g4.outputs['Value'], fm.inputs['Factor']); Lk(basesock, fm.inputs['A']); Lk(im.outputs['Color'], fm.inputs['B']); basesock = fm.outputs['Result']
+    if blood > 0:   # painted-looking blotches: thresholded voronoi on rest coordinates
+        vo = N('ShaderNodeTexVoronoi'); vo.inputs['Scale'].default_value = 6.0; Lk(rest.outputs['Vector'], vo.inputs['Vector'])
+        th = N('ShaderNodeMath'); th.operation = 'LESS_THAN'; th.inputs[1].default_value = 0.3 * blood; Lk(vo.outputs['Distance'], th.inputs[0])
+        bm = N('ShaderNodeMix'); bm.data_type = 'RGBA'; bm.inputs['B'].default_value = rgba(0x6a1612); Lk(th.outputs['Value'], bm.inputs['Factor']); Lk(basesock, bm.inputs['A']); basesock = bm.outputs['Result']
+    mul.data_type = 'RGBA'; mul.blend_type = 'MULTIPLY'; mul.inputs['Factor'].default_value = 1.0; Lk(ramp.outputs['Color'], mul.inputs['A']); Lk(basesock, mul.inputs['B'])
+    Lk(mul.outputs['Result'], em.inputs['Color']); Lk(em.outputs['Emission'], out.inputs['Surface']); return m
+
+RATIO = {'body': 0.06, 'hair': 0.4, 'boots': 0.06}
+def restyle():
+    """Heavy decimation + flat shading (faceted low-poly), painted low-res face, flat colours; eyes/brows/lashes are painted into the face texture."""
+    cl = dict(SPEC['clothes']); hz = rig.data.bones['head']; zr = (hz.head_local.z - 0.03, hz.tail_local.z + 0.02); decay = SPEC.get('decay', 0)
+    face = os.path.join(HERE, 'faces', name + '.png')
+    for o in list(bpy.data.objects):
+        if o.type != 'MESH' or not o.name.startswith('Human'): continue
+        sub = o.name[len('Human.'):] if o.name.startswith('Human.') else 'body'
+        if sub == 'low-poly' or sub.startswith('eyebrow') or sub.startswith('eyelash'): bpy.data.objects.remove(o, do_unlink=True); continue
+        bpy.context.view_layer.objects.active = o; o.select_set(True)
+        with bpy.context.temp_override(object=o, active_object=o):
+            if o.data.shape_keys: bpy.ops.object.shape_key_remove(all=True, apply_mix=True)
+            for md in list(o.modifiers):
+                if md.type == 'SUBSURF': o.modifiers.remove(md)
+            for md in list(o.modifiers):
+                if md.type == 'MASK': bpy.ops.object.modifier_apply(modifier=md.name)
+            ratio = RATIO['body'] if sub == 'body' else RATIO['hair'] if sub == SPEC['hair'] else RATIO['boots'] if 'boots' in sub or 'shoes' in sub else 0.35
+            dm = o.modifiers.new('dec', 'DECIMATE'); dm.ratio = ratio; bpy.ops.object.modifier_apply(modifier=dm.name)
+        for p in o.data.polygons: p.use_smooth = False
+        rs = o.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
+        for v in o.data.vertices: rs.data[v.index].vector = v.co
+        col = SPEC['skin_col'] if sub == 'body' else SPEC['hair_col'] if sub == SPEC['hair'] else cl.get(sub, 0x808080)
+        o.data.materials.clear(); o.data.materials.append(toon_mat(sub, col, face=face if sub == 'body' else None, zr=zr, blood=(0.9 if decay and sub != SPEC['hair'] else 0.0) * (0.6 + 0.4 * decay)))
+        o.data.update()
+restyle()
 zombie = name in ('fisherman',) or name.startswith('z_')
 bones = list(rig.data.bones); Rr = {b.name: b.matrix_local.to_3x3() for b in bones}; par = {b.name: (b.parent.name if b.parent else None) for b in bones}
 DOWN = Vector((0, 0, -1)); H = {}
@@ -18,6 +76,7 @@ def hang(bn):  # rotation taking the bone's rest direction to straight down
     d = (Rr[bn] @ Vector((0, 1, 0))).normalized(); return d.rotation_difference(DOWN).to_matrix()
 for bn in ('upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r'): H[bn] = hang(bn)
 hv = lambda n: rig.data.bones[n].head_local
+CHUNK = {'head': 1.22, 'hand_l': 1.3, 'hand_r': 1.3, 'foot_l': 1.15, 'foot_r': 1.15}
 LT = (hv('thigh_l') - hv('calf_l')).length; LS = (hv('calf_l') - hv('foot_l')).length
 Rx = lambda a: Matrix.Rotation(a, 3, 'X'); Rz = lambda a: Matrix.Rotation(a, 3, 'Z')
 ease = lambda u: u * u * (3 - 2 * u); lerp = lambda a, b, k: a + (b - a) * k
@@ -71,7 +130,7 @@ def apply(p, facing_game_rad, death=0.0):
         O[n] = t @ Rr[n]
         pb = rig.pose.bones[n]; pb.rotation_mode = 'QUATERNION'
         P = (Rr[n].inverted() @ Rr[par[n]] @ O[par[n]].inverted() @ O[n]) if par[n] else (Rr[n].inverted() @ O[n])
-        pb.rotation_quaternion = P.to_quaternion(); pb.location = (0, 0, 0)
+        pb.rotation_quaternion = P.to_quaternion(); pb.location = (0, 0, 0); k = CHUNK.get(n, 1.0); pb.scale = (k, k, k)
     rig.location = (0, 0, q['hipz'] - (LT + LS))
     rig.rotation_euler = (death * math.pi / 2 * 0.99, 0, math.pi / 2 - facing_game_rad)
     bpy.context.view_layer.update()
