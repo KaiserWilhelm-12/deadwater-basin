@@ -179,6 +179,19 @@ if mode == 'test':
     open(os.path.join(out, 'done.txt'), 'w').write('test'); sys.exit(0)
 import time; t0 = time.time(); n = 0
 LOW_Y = 74   # lying bodies are anchored higher in the cell so they keep room below; the game applies the same anchor to these clips
+if mode == 'weap':   # weapon-only layers (body hidden) for carrying frames: <weapon>_<clip>_<dir>_<i>
+    for o in bpy.data.objects:
+        if o.type == 'MESH' and not o.name.startswith('W_'): o.hide_render = True
+    C = clips()
+    for wp in ('bat', 'pistol'):
+        for clip in ('idle', 'walk', 'hit'):
+            cnt, fn, _ = C[clip]
+            for d, ang in DIRS.items():
+                for i in range(cnt):
+                    path = os.path.join(out, '%s_%s_%s_%02d.png' % (wp, clip, d, i))
+                    if os.path.exists(path): continue
+                    pp = fn(i, cnt); apply(pp, math.radians(ang), 0.0); hold(wp); render(path); n += 1
+    open(os.path.join(out, 'done.txt'), 'w').write('%d frames in %.1fs' % (n, time.time() - t0)); sys.exit(0)
 for clip, (cnt, fn, wp) in clips().items():
     sc.camera.data.shift_y = ((LOW_Y if (clip == 'death' or CRAWL) else dw_cam.ANCHOR[1]) * dw_cam.SS - dw_cam.H / 2) / dw_cam.M
     for d, ang in DIRS.items():

@@ -147,3 +147,17 @@ describe('zombie lunge windup', () => {
     expect(dodge.player.hp).toBe(TUNING.playerMaxHp);
   });
 });
+
+describe('horde steering', () => {
+  it('fans out around the player instead of queueing and stacking', () => {
+    const s = fresh(); s.player.hp = 1e6; // observe positions, not the fight
+    for (let i = 0; i < 10; i++) spawnZombie(s, 8.5, 1.5 + i * 0.35); // a single-file line to the north
+    run(s, 8);
+    const near = s.zombies.filter((z) => dist(z, s.player) < 2.2);
+    expect(near.length).toBeGreaterThanOrEqual(8);
+    let minD = 9; for (const a of s.zombies) for (const b of s.zombies) if (a !== b) minD = Math.min(minD, dist(a, b));
+    expect(minD).toBeGreaterThan(0.3);
+    const sectors = new Set(near.map((z) => Math.floor(((Math.atan2(z.y - s.player.y, z.x - s.player.x) + Math.PI) / (2 * Math.PI)) * 6)));
+    expect(sectors.size).toBeGreaterThanOrEqual(3);
+  });
+});

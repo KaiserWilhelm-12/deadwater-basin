@@ -23,6 +23,29 @@ function hear(s: GameState, m: GameMap, z: Zombie, moveMag: number) {
   }
 }
 
+const GOLDEN = 0.6180339887;
+/** Where a chaser aims: a personal spot on a ring around the player (on its own side, spread by id) so a horde fans out and surrounds instead of queueing. */
+export function chaseSlot(m: GameMap, z: Zombie, px: number, py: number, d: number): { x: number; y: number } {
+  const r = Math.min(2, Math.max(0.75, d * 0.3));
+  const ang = Math.atan2(z.y - py, z.x - px) + (((z.id * GOLDEN) % 1) - 0.5) * 2 * Math.PI * 0.6;
+  const x = px + Math.cos(ang) * r, y = py + Math.sin(ang) * r;
+  return isBlocked(m, x, y) ? { x: px, y: py } : { x, y };
+}
+
+/** Push away from other infected (and the player's body) in proportion to overlap, so bodies never stack on one point. */
+export function separation(s: GameState, z: Zombie, px: number, py: number, speed: number): { x: number; y: number } {
+  let sx = 0, sy = 0;
+  const push = (ox: number, oy: number, radius: number, k: number) => {
+    const d = Math.hypot(ox, oy);
+    if (d >= radius) return;
+    const f = ((radius - d) / radius) * k * speed;
+    if (d > 1e-4) { sx += (ox / d) * f; sy += (oy / d) * f; } else { const a = z.id * 2.4; sx += Math.cos(a) * f; sy += Math.sin(a) * f; } // exact overlap: any stable direction
+  };
+  for (const o of s.zombies) if (o !== z) push(z.x - o.x, z.y - o.y, 0.6, 1.6);
+  push(z.x - px, z.y - py, 0.55, 1.6);
+  return { x: sx, y: sy };
+}
+
 export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, moveMag: number, ev: GameEvent[]) {
   const p = s.player;
   z.atkCd = Math.max(0, z.atkCd - dt);
@@ -40,7 +63,11 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   const d = Math.hypot(p.x - z.x, p.y - z.y);
   const sees = !s.dead && d <= sightRange(s.time) && losClear(m, z.x, z.y, p.x, p.y);
 
-  if (sees) { if (z.mode !== 'chase') ev.push({ t: 'alert', x: z.x, y: z.y }); z.mode = 'chase'; z.tx = p.x; z.ty = p.y; z.timer = 6; }
+  if (sees) {
+    if (z.mode !== 'chase') ev.push({ t: 'alert', x: z.x, y: z.y });
+    z.mode = 'chase'; z.timer = 6;
+    const slot = chaseSlot(m, z, p.x, p.y, d); z.tx = slot.x; z.ty = slot.y;
+  }
   else if (z.mode === 'chase') { z.mode = 'search'; z.timer = 6; } // lost sight: go to last seen spot
   if (!s.dead) hear(s, m, z, moveMag);
 
@@ -72,11 +99,9 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
 
   const vx = gx - z.x, vy = gy - z.y, vl = Math.hypot(vx, vy) || 1;
   let dx = (vx / vl) * speed * dt, dy = (vy / vl) * speed * dt;
-  for (const o of s.zombies) { // separation so a horde does not collapse to one point
-    if (o === z) continue;
-    const ox = z.x - o.x, oy = z.y - o.y, od = Math.hypot(ox, oy);
-    if (od > 0 && od < 0.7) { dx += (ox / od) * 0.8 * dt; dy += (oy / od) * 0.8 * dt; }
-  }
+  const sep = separation(s, z, p.x, p.y, speed);
+  dx += sep.x * dt; dy += sep.y * dt;
+  const mv = Math.hypot(dx, dy), cap = speed * dt * 1.25; if (mv > cap) { dx *= cap / mv; dy *= cap / mv; }
   const n = moveWithCollision(m, z.x, z.y, dx, dy, 0.28);
   z.fx = vx / vl; z.fy = vy / vl; z.x = n.x; z.y = n.y;
   attack(s, z, Math.hypot(p.x - z.x, p.y - z.y), ev);

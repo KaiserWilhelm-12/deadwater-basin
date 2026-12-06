@@ -38,8 +38,8 @@ const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', '
 export async function loadCharAtlases(ids: string[]): Promise<void> {
   await Promise.all(ids.filter((id) => !atlases.has(id)).map(async (id) => {
     try {
-      const tex = await Assets.load<Texture>(`/chars/${id}.png`);
-      const data = await (await fetch(`/chars/${id}.json`)).json();
+      const tex = await Assets.load<Texture>(`${import.meta.env.BASE_URL}chars/${id}.png`);
+      const data = await (await fetch(`${import.meta.env.BASE_URL}chars/${id}.json`)).json();
       const sheet = new Spritesheet(tex, data); await sheet.parse();
       const len = new Map<Clip, number>();
       for (const c of CLIPS) { let n = 0; while (sheet.textures[`${c}_S_${String(n).padStart(2, '0')}`]) n++; len.set(c, n); }
@@ -48,6 +48,8 @@ export async function loadCharAtlases(ids: string[]): Promise<void> {
   }));
 }
 export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
+/** Atlases a survivor needs: the body and its weapon-in-hand layer (bat/pistol frames for idle, walk and hit). */
+export const survivorAtlases = (look: Look) => [atlasId(look), `${atlasId(look)}_w`];
 /** The infected archetypes, loaded up front; survivors load on demand. */
 export const INFECTED_ATLASES = ['fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler'];
 
@@ -58,10 +60,11 @@ const BASE = 1.15;
 export class SpriteFigure implements Figure {
   readonly container = new Container();
   private sprite: Sprite;
+  private held: Sprite;
   constructor(private atlas: Atlas, private look: Look, private id: string) {
     const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
     this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
-    this.sprite.scale.set(BASE); this.container.addChild(shadow, this.sprite);
+    this.sprite.scale.set(BASE); this.held = new Sprite(); this.held.visible = false; this.container.addChild(shadow, this.sprite, this.held);
     this.sprite.tint = DECAY_TINT[look.decay];
   }
   update(p: PoseParams, fx: number, fy: number) {
@@ -72,6 +75,10 @@ export class SpriteFigure implements Figure {
     // infected vary in build; survivors keep the proportions they were modelled with
     const sy = p.kind === 'zombie' ? BASE * this.look.height : BASE, sx = p.kind === 'zombie' ? BASE * Math.sqrt(this.look.girth) : BASE;
     this.sprite.scale.set(mirror ? -sx : sx, sy);
+    const layer = atlases.get(`${this.id}_w`), w = p.weapon;
+    const hand = layer && (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? layer.sheet.textures[`${w}_${name}`] : undefined; // swing/aim/fire frames already include the weapon
+    this.held.visible = !!hand;
+    if (hand) { this.held.texture = hand; this.held.anchor.copyFrom(this.sprite.anchor); this.held.scale.copyFrom(this.sprite.scale); }
   }
   destroy() { this.container.destroy({ children: true }); }
 }

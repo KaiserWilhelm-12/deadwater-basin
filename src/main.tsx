@@ -6,6 +6,9 @@ import { HudView } from './hud';
 // iOS Safari ignores user-scalable=no; block its page-level pinch so our zoom gets the gesture
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, (e) => e.preventDefault());
 
+// Offline play: the service worker (written at build time) needs HTTPS or localhost, so it is skipped in dev and on plain-http LAN
+if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('./sw.js'); });
+
 function App() {
   const host = useRef<HTMLDivElement>(null);
   const [hud, setHud] = useState<Hud | null>(null);

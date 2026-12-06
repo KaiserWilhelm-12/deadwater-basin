@@ -9,7 +9,8 @@ import { darkness, dayNumber, equip, step, useItem } from './sim/step';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
-import { makeFigure, loadCharAtlases, atlasId, INFECTED_ATLASES } from './anim/sprites';
+import { craft } from './sim/craft';
+import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
 import { buildProps } from './props';
@@ -21,10 +22,10 @@ const SAVE_KEY = 'deadwater.save.v1';
 export interface Hud {
   hp: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; fps: number; zoom: number;
-  toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean;
+  toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; interact(): void; attackHeld(on: boolean): void; restart(): void;
 }
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
@@ -41,7 +42,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const tex: GroundTex = {};
   await loadCharAtlases(INFECTED_ATLASES);
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
-    try { const t = await Assets.load(`/tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
+    try { const t = await Assets.load(`${import.meta.env.BASE_URL}tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
   }));
   const { ground, objects, roofs, windows } = buildWorld(map, tex);
   buildProps(objects, map.props);
@@ -63,12 +64,12 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const resumed = !!saved;
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
-  await loadCharAtlases([atlasId(lookOf())]);
+  await loadCharAtlases(survivorAtlases(lookOf()));
   const pAnim = new Animator('player');
   let pPuppet = makeFigure(SURVIVORS[s.player.look] ?? SURVIVORS[0]);
   objects.addChild(pPuppet.container);
   const setLook = () => { // new game may pick a different survivor; its atlas loads on demand
-    void loadCharAtlases([atlasId(lookOf())]).then(() => { pPuppet.destroy(); pPuppet = makeFigure(lookOf()); objects.addChild(pPuppet.container); pAnim.reset(); });
+    void loadCharAtlases(survivorAtlases(lookOf())).then(() => { pPuppet.destroy(); pPuppet = makeFigure(lookOf()); objects.addChild(pPuppet.container); pAnim.reset(); });
   };
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
@@ -82,6 +83,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     toggleMute: () => sfx.setMuted(!sfx.muted),
     use: (id) => { for (const e of useItem(s, id)) if (e.t === 'msg') toast(e.text); },
     equip: (w) => equip(s, w),
+    craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
+    toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
     attackHeld: (on) => { input.touchAttack = on; },
     restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); setLook(); },
@@ -182,7 +185,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       hudAcc = 0;
       onHud({
         hp: p.hp, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
-        dead: s.dead, secs: s.time, canLoot: near !== null, fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted,
+        dead: s.dead, secs: s.time, canLoot: near !== null, fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch,
       });
     }
   });

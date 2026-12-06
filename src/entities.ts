@@ -74,6 +74,8 @@ export class EntityLayer {
       e.puppet.container.position.set(sp.x, sp.y); e.puppet.container.zIndex = z.x + z.y;
       const vis = !hidden(z.x, z.y);
       e.puppet.container.visible = vis;
+      // an infected standing in front of the player (draws over them) turns translucent so the player stays readable in a crowd
+      e.puppet.container.alpha = z.x + z.y > s.player.x + s.player.y && Math.hypot(z.x - s.player.x, z.y - s.player.y) < 1.4 ? 0.62 : 1;
       if (vis && Math.hypot(z.x - s.player.x, z.y - s.player.y) < VIEW_RADIUS) { // pose only what can be on screen
         const moved = Math.hypot(z.x - e.lx, z.y - e.ly);
         if (z.fx || z.fy) { e.fx = z.fx; e.fy = z.fy; }

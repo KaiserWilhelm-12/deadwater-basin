@@ -9,6 +9,14 @@ export interface GameMap { size: number; tiles: Uint8Array; buildings: Building[
 export const insideBuilding = (b: Building, x: number, y: number) =>
   x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
+/** Smooth value noise in 0..1 (integer-lattice hash, smoothstep blend): makes marsh read as ponds, not a modular checkerboard. */
+function vnoise(x: number, y: number): number {
+  const lat = (i: number, j: number) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+  const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const a = lat(i, j) + (lat(i + 1, j) - lat(i, j)) * sx, b = lat(i, j + 1) + (lat(i + 1, j + 1) - lat(i, j + 1)) * sx;
+  return a + (b - a) * sy;
+}
+
 /** Small deterministic test town: roads in a grid, a few buildings, a marsh corner, walled edge. */
 export function generateMap(size = MAP_SIZE): GameMap {
   const tiles = new Uint8Array(size * size);
@@ -18,7 +26,7 @@ export function generateMap(size = MAP_SIZE): GameMap {
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
       const road = x % 16 === 8 || y % 16 === 8;
-      const marsh = x + y > size * 1.5 && (x * 7 + y * 13) % 5 < 3;
+      const marsh = x + y > size * 1.35 && vnoise(x / 4.5, y / 4.5) + (x + y - size * 1.35) / (size * 0.65) * 0.6 > 0.8;
       set(x, y, road ? Tile.Road : marsh ? Tile.Water : Tile.Grass);
     }
   const buildings: Building[] = [];

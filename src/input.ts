@@ -3,6 +3,7 @@ import type { Vec } from './sim/iso';
 export const ZOOM_MIN = 0.65;
 export const ZOOM_MAX = 1.75;
 const STICK_RADIUS = 60;
+const SNEAK_SCALE = 0.4;
 
 /** Touch/mouse/keyboard input. Left 45% of screen = floating joystick; two other fingers = pinch zoom. */
 export class Input {
@@ -17,6 +18,8 @@ export class Input {
   private keys = new Set<string>();
   /** True while attack is held (space or mouse button). Touch button sets `touchAttack`. */
   touchAttack = false;
+  /** Touch sneak toggle: scales the stick to a quiet creep (Shift does the same on a keyboard). */
+  sneakTouch = false;
   private mouseDown = false;
   /** Called once per key press (for interact / item hotkeys). */
   onKey: (key: string) => void = () => {};
@@ -44,7 +47,7 @@ export class Input {
     const kx = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
     const ky = (k.has('s') || k.has('arrowdown') ? 1 : 0) - (k.has('w') || k.has('arrowup') ? 1 : 0);
     if (kx || ky) { const l = Math.hypot(kx, ky) * (k.has('shift') ? 2.5 : 1); return { x: kx / l, y: ky / l }; } // Shift = sneak (half speed, quieter)
-    return this.stick;
+    return this.sneakTouch ? { x: this.stick.x * SNEAK_SCALE, y: this.stick.y * SNEAK_SCALE } : this.stick;
   }
 
   private setZoom(z: number) { this.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); }

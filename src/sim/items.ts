@@ -1,8 +1,8 @@
-export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol';
+export type ItemId = 'canned' | 'water' | 'bandage' | 'ammo' | 'bat' | 'pistol' | 'rag' | 'scrap';
 export type WeaponId = 'fists' | 'bat' | 'pistol';
 
 export const ITEM_NAMES: Record<ItemId, string> = {
-  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol',
+  canned: 'Canned food', water: 'Water bottle', bandage: 'Bandage', ammo: 'Pistol ammo', bat: 'Baseball bat', pistol: 'Pistol', rag: 'Rags', scrap: 'Scrap metal',
 };
 
 export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean }
@@ -14,7 +14,14 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
 
 /** Loot weights: [item, weight, min qty, max qty]. */
 export const LOOT_TABLE: [ItemId, number, number, number][] = [
-  ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1],
+  ['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['ammo', 2, 3, 8], ['bat', 0.6, 1, 1], ['pistol', 0.5, 1, 1], ['rag', 2.5, 1, 3], ['scrap', 2, 1, 3],
+];
+
+/** Crafting basics: turn scavenged materials into supplies. */
+export interface Recipe { id: string; name: string; needs: Partial<Record<ItemId, number>>; makes: Partial<Record<ItemId, number>> }
+export const RECIPES: Recipe[] = [
+  { id: 'bandage', name: 'Bandage', needs: { rag: 2 }, makes: { bandage: 1 } },
+  { id: 'ammo', name: 'Pistol ammo x4', needs: { scrap: 2, rag: 1 }, makes: { ammo: 4 } },
 ];
 
 /** Tunables (data-driven values live here, not in logic). */

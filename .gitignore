@@ -9,3 +9,5 @@ blender/*.txt
 blender/*.png
 blender/chars/
 blender/renders_tmp/
+dist/
+.dw-preview.log
