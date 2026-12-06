@@ -58,7 +58,7 @@ class Rig:
         self.root = empty('root'); self.hips = empty('hips', self.root)
         self.root.scale = (g, g, h)
         self.spine = empty('spine', self.hips); self.chest = empty('chest', self.spine, (0, 0, 0.34))
-        self.neck = empty('neck', self.chest, (0, 0, 0.18)); self.head = empty('head', self.neck, (0, 0, 0.10))
+        self.neck = empty('neck', self.chest, (0, 0, 0.18)); self.head = empty('head', self.neck, (0, 0, 0.10)); self.head.scale = (1.22, 1.22, 1.22)
         self.sh = {s: empty('sh' + s, self.chest, (-SHX if s == 'L' else SHX, 0, 0.12)) for s in 'LR'}
         self.ua = {s: self.sh[s] for s in 'LR'}                       # upper-arm pivot = shoulder
         self.fa = {s: empty('fa' + s, self.ua[s], (0, 0, -UPPER)) for s in 'LR'}
@@ -83,14 +83,19 @@ class Rig:
         if outfit == 'vest':
             A('stripe0', self.chest, (0, 0, 0.05), (0.175, 0.112, 0.02), 0xdfe6e8); A('stripe1', self.spine, (0, 0, 0.12), (0.135, 0.095, 0.02), 0xdfe6e8)
         if L.get('pack'): A('pack', self.chest, (0, -0.13, 0.02), (0.14, 0.075, 0.17), L['pack']); A('roll', self.chest, (0, -0.13, 0.20), (0.13, 0.06, 0.045), L.get('pack2', L['pack']))
-        if L.get('hair') is not None and hat not in ('hairnet', 'hood'): A('hair', self.head, (0, -0.018, 0.098), (0.092, 0.10, 0.09), L['hair'])
+        if L.get('hair') is not None and hat not in ('hairnet', 'hood'):
+            A('hair', self.head, (0, -0.03, 0.105), (0.094, 0.098, 0.075), L['hair'])
+            if L.get('long'):
+                A('hairB', self.head, (0, -0.075, -0.02), (0.088, 0.045, 0.17), L['hair'])
+                for s, x in (('L', -1), ('R', 1)): A('lock' + s, self.head, (x * 0.082, -0.01, -0.01), (0.022, 0.05, 0.12), L['hair'])
+            else: A('hairB', self.head, (0, -0.07, 0.04), (0.085, 0.04, 0.075), L['hair'])
         if hat == 'beanie': A('hat', self.head, (0, 0, 0.115), (0.097, 0.107, 0.075), hc)
         elif hat == 'hardhat': A('hat', self.head, (0, 0, 0.12), (0.10, 0.11, 0.07), hc); A('brim', self.head, (0, 0.06, 0.09), (0.105, 0.14, 0.015), hc)
         elif hat == 'souwester': A('hat', self.head, (0, 0, 0.115), (0.10, 0.11, 0.07), hc); A('brim', self.head, (0, -0.02, 0.09), (0.17, 0.18, 0.015), hc)
         elif hat == 'hairnet': A('hat', self.head, (0, 0, 0.1), (0.095, 0.105, 0.075), hc)
         elif hat == 'cap': A('hat', self.head, (0, 0, 0.115), (0.097, 0.107, 0.065), hc); A('brim', self.head, (0, 0.1, 0.09), (0.08, 0.06, 0.012), hc)
         elif hat == 'hood': A('hat', self.head, (0, -0.04, 0.07), (0.12, 0.12, 0.12), hc)
-        if L.get('beard'): A('beard', self.head, (0, 0.07, -0.03), (0.07, 0.05, 0.055), L.get('hair') or 0x3a3a3a)
+        if L.get('beard'): A('beard', self.head, (0, 0.062, -0.045), (0.062, 0.04, 0.042), L.get('hair') or 0x3a3a3a)
         if L.get('mask'): A('mask', self.head, (0, 0.09, 0.0), (0.07, 0.035, 0.04), 0xdbe9ee)
         sk = L['skin']; dk = lambda c, f: (int(((c >> 16) & 255) * f) << 16) | (int(((c >> 8) & 255) * f) << 8) | int((c & 255) * f)
         A('nose', self.head, (0, 0.10, 0.03), (0.016, 0.03, 0.026), dk(sk, 0.93)); A('brow', self.head, (0, 0.088, 0.083), (0.075, 0.028, 0.013), dk(sk, 0.82))

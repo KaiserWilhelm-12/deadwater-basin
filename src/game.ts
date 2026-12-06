@@ -39,7 +39,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
   const map = generateMap();
   const tex: GroundTex = {};
-  await loadCharAtlases(['marlow', 'fisherman']);
+  await loadCharAtlases(['marlow', 'ines', 'fisherman']);
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
     try { const t = await Assets.load(`/tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
   }));

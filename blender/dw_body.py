@@ -49,7 +49,7 @@ def build(L, rig):
     bm.to_mesh(me); bm.free()
     ctl = bpy.data.objects.new('ctl', me); bpy.context.scene.collection.objects.link(ctl)
     sk = ctl.modifiers.new('skin', 'SKIN'); sk.branch_smoothing = 0.7; sk.use_smooth_shade = True
-    ss = ctl.modifiers.new('ss', 'SUBSURF'); ss.levels = 1; ss.render_levels = 1
+    ss = ctl.modifiers.new('ss', 'SUBSURF'); ss.levels = 2; ss.render_levels = 2
     bpy.context.view_layer.update(); dg = bpy.context.evaluated_depsgraph_get()
     me2 = bpy.data.meshes.new_from_object(ctl.evaluated_get(dg)); bpy.data.objects.remove(ctl, do_unlink=True)
     body = bpy.data.objects.new('body', me2); bpy.context.scene.collection.objects.link(body)
@@ -87,6 +87,9 @@ def build(L, rig):
         elif bn == 'hips': rgba = pants if c.z < -0.03 else top
         else: rgba = top
         col.data[pg.index].color = rgba
+    cj = [Vector(J[k]) for k in ('elL', 'elR', 'knL', 'knR', 'shL', 'shR', 'spine')] + [Vector((0.09, 0, 0.02)), Vector((-0.09, 0, 0.02))]
+    cr = me2.attributes.new('crease', 'FLOAT', 'POINT')
+    for v in me2.vertices: cr.data[v.index].value = max(math.exp(-((v.co - c).length / 0.06) ** 2) for c in cj)
     rest = me2.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
     for v in me2.vertices: rest.data[v.index].vector = v.co
     body.data.materials.append(cloth_material(L))
@@ -114,5 +117,24 @@ def cloth_material(L):
     dc = N('ShaderNodeMath'); dc.operation = 'MULTIPLY_ADD'; dc.inputs[1].default_value = -0.5; dc.inputs[2].default_value = 1.0; Lk(dmul.outputs['Value'], dc.inputs[0])
     dcol = N('ShaderNodeCombineColor'); [Lk(dc.outputs['Value'], dcol.inputs[i]) for i in range(3)]; Lk(dcol.outputs['Color'], dm.inputs['B']); dm.inputs['Factor'].default_value = 1.0
     bump = N('ShaderNodeBump'); bump.inputs['Strength'].default_value = 0.35; bump.inputs['Distance'].default_value = 0.02; Lk(grain.outputs['Fac'], bump.inputs['Height'])
-    Lk(dm.outputs['Result'], bsdf.inputs['Base Color']); Lk(bump.outputs['Normal'], bsdf.inputs['Normal']); Lk(bsdf.outputs['BSDF'], out.inputs['Surface'])
+    # --- painted face (planar projection of the head's front) + crease darkening
+    sx = N('ShaderNodeSeparateXYZ'); Lk(tc.outputs['Vector'], sx.inputs['Vector'])
+    u = N('ShaderNodeMath'); u.operation = 'MULTIPLY_ADD'; u.inputs[1].default_value = 5.0; u.inputs[2].default_value = 0.5; Lk(sx.outputs['X'], u.inputs[0])
+    vv = N('ShaderNodeMapRange'); vv.inputs['From Min'].default_value = 0.56; vv.inputs['From Max'].default_value = 0.80; Lk(sx.outputs['Z'], vv.inputs['Value'])
+    uv = N('ShaderNodeCombineXYZ'); Lk(u.outputs['Value'], uv.inputs['X']); Lk(vv.outputs['Result'], uv.inputs['Y'])
+    img = N('ShaderNodeTexImage'); img.extension = 'EXTEND'; Lk(uv.outputs['Vector'], img.inputs['Vector'])
+    fp = L.get('_face')
+    if fp: img.image = bpy.data.images.load(fp); img.image.colorspace_settings.name = 'sRGB'
+    g1 = N('ShaderNodeMath'); g1.operation = 'GREATER_THAN'; g1.inputs[1].default_value = 0.03; Lk(sx.outputs['Y'], g1.inputs[0])
+    g2 = N('ShaderNodeMath'); g2.operation = 'GREATER_THAN'; g2.inputs[1].default_value = 0.57; Lk(sx.outputs['Z'], g2.inputs[0])
+    g3 = N('ShaderNodeMath'); g3.operation = 'LESS_THAN'; g3.inputs[1].default_value = 0.80; Lk(sx.outputs['Z'], g3.inputs[0])
+    m12 = N('ShaderNodeMath'); m12.operation = 'MULTIPLY'; Lk(g1.outputs['Value'], m12.inputs[0]); Lk(g2.outputs['Value'], m12.inputs[1])
+    m123 = N('ShaderNodeMath'); m123.operation = 'MULTIPLY'; Lk(m12.outputs['Value'], m123.inputs[0]); Lk(g3.outputs['Value'], m123.inputs[1])
+    fm = N('ShaderNodeMix'); fm.data_type = 'RGBA'; Lk(m123.outputs['Value'], fm.inputs['Factor']); Lk(dm.outputs['Result'], fm.inputs['A']); Lk(img.outputs['Color'], fm.inputs['B'])
+    ca = N('ShaderNodeAttribute'); ca.attribute_name = 'crease'; ca.attribute_type = 'GEOMETRY'
+    cm = N('ShaderNodeMath'); cm.operation = 'MULTIPLY'; Lk(ca.outputs['Fac'], cm.inputs[0]); Lk(crease.outputs['Fac'], cm.inputs[1])
+    cf = N('ShaderNodeMath'); cf.operation = 'MULTIPLY_ADD'; cf.inputs[1].default_value = -0.85; cf.inputs[2].default_value = 1.0; Lk(cm.outputs['Value'], cf.inputs[0])
+    cc = N('ShaderNodeCombineColor'); [Lk(cf.outputs['Value'], cc.inputs[i]) for i in range(3)]
+    cx = N('ShaderNodeMix'); cx.data_type = 'RGBA'; cx.blend_type = 'MULTIPLY'; cx.inputs['Factor'].default_value = 1.0; Lk(fm.outputs['Result'], cx.inputs['A']); Lk(cc.outputs['Color'], cx.inputs['B'])
+    Lk(cx.outputs['Result'], bsdf.inputs['Base Color']); Lk(bump.outputs['Normal'], bsdf.inputs['Normal']); Lk(bsdf.outputs['BSDF'], out.inputs['Surface'])
     return m

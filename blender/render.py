@@ -20,12 +20,12 @@ cam.data.shift_y = (ay * SS - RES / 2) / RES
 cam.data.shift_x = (RES / 2 - ax * SS) / RES * -1
 cam.data.clip_start, cam.data.clip_end = 0.1, 100
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True
-bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = dw_rig.srgb(0x7f8c99); bg.inputs[1].default_value = 0.55
+bg = w.node_tree.nodes['Background']; bg.inputs[0].default_value = dw_rig.srgb(0x7f8c99); bg.inputs[1].default_value = 1.0
 sun = bpy.data.objects.new('sun', bpy.data.lights.new('sun', 'SUN')); sc.collection.objects.link(sun)
-sun.data.energy = 2.6; sun.data.color = (1.0, 0.93, 0.82); sun.data.angle = math.radians(25)
+sun.data.energy = 1.9; sun.data.color = (1.0, 0.93, 0.82); sun.data.angle = math.radians(45)
 sun.rotation_euler = (math.radians(42), 0, math.radians(45))   # in the camera's vertical plane, above+front
 fill = bpy.data.objects.new('fill', bpy.data.lights.new('fill', 'SUN')); sc.collection.objects.link(fill)
-fill.data.energy = 0.5; fill.data.color = (0.6, 0.7, 0.9); fill.rotation_euler = (math.radians(55), 0, math.radians(225))
+fill.data.energy = 0.8; fill.data.color = (0.6, 0.7, 0.9); fill.rotation_euler = (math.radians(55), 0, math.radians(225))
 os.makedirs(out, exist_ok=True)
 if calib:
     bpy.ops.mesh.primitive_plane_add(size=1, location=(0.5, -0.5, 0))  # game tile (0..1,0..1)
@@ -33,7 +33,7 @@ if calib:
     sc.render.filepath = os.path.join(out, 'calib.png'); r = bpy.ops.render.render(write_still=True)
     open(os.path.join(out, 'log.txt'), 'w').write('%s %s %s' % (r, sc.render.filepath, os.path.exists(sc.render.filepath)))
     open(os.path.join(out, 'done.txt'), 'w').write('calib'); sys.exit(0)
-rig = dw_rig.Rig(CHARS[name]); L = CHARS[name]; zombie = L['kind'] == 'zombie'
+L = CHARS[name]; L['_face'] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'faces', name + '.png'); rig = dw_rig.Rig(L); zombie = L['kind'] == 'zombie'
 base = dict(kind=L['kind'], phase=0, amp=0, crouch=0, lean=0, aim=0, swing=-1, recoil=0, flinch=0, lunge=-1, death=0, limp=L['decay'] >= 2, weapon='none', t=0)
 if len(argv) > 2 and argv[2] == 'test':
     for d in ('S', 'E', 'N'):
