@@ -30,7 +30,6 @@ export class Atmosphere {
   private fogPuffs: { s: Sprite; vx: number }[] = [];
   private puddles: { x: number; y: number; v: number }[];
   private t = 0;
-  private self: Sprite;
 
   constructor(private app: Application, world: Container, map: GameMap, windows: Window[], quality: string, rainOn: boolean) {
     world.addChildAt(this.ripples, 1); // above ground, below objects
@@ -48,8 +47,6 @@ export class Atmosphere {
       const g = new Sprite(glow); g.anchor.set(0.5); g.tint = PAL.windowLit; g.blendMode = 'add'; g.position.set(w.x, w.y); g.scale.set(0.55);
       this.lights.addChild(g); this.windowGlows.push(g);
     }
-    this.self = new Sprite(glow); this.self.anchor.set(0.5); this.self.tint = 0xffe2b0; this.self.blendMode = 'add'; this.self.scale.set(3.2, 2.4); this.self.alpha = 0.55;
-    this.lights.addChild(this.self);
     this.lights.alpha = 0;
     const n = rainOn ? RAIN_COUNT[quality] ?? 100 : 0;
     for (let i = 0; i < n; i++) this.streaks.push({ x: Math.random() * 2000, y: Math.random() * 1200, l: 10 + Math.random() * 12, v: 700 + Math.random() * 400 });
@@ -66,7 +63,6 @@ export class Atmosphere {
     const W = this.app.screen.width, H = this.app.screen.height;
     this.lights.position.set(world.position.x, world.position.y); this.lights.scale.set(world.scale.x, world.scale.y);
     this.lights.alpha = Math.min(1, dark * 1.1);
-    const ps = worldToScreen(px, py); this.self.position.set(ps.x, ps.y - 20); // keeps the player readable at night
     const flick = 0.92 + Math.sin(this.t * 7) * 0.03;
     for (const s of this.lampGlows) s.alpha = flick;
     this.vignette.width = W; this.vignette.height = H;
