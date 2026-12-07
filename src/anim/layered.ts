@@ -1,0 +1,47 @@
+import { Container, Graphics, Sprite } from 'pixi.js';
+import { Appearance, buildOf, layerStack } from '../sim/appearance';
+import { octant } from './driver';
+import type { PoseParams } from './pose';
+import { Puppet } from './puppet';
+import { lookOf } from '../sim/appearance';
+import { Atlas, Figure, frameName, getAtlas, loadCharAtlases, pickClip } from './sprites';
+
+const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }, BASE = 1.15;
+export const weaponLayerId = (a: Appearance) => `L_${a.sex}_weapon`;
+export const layerIds = (a: Appearance) => [...layerStack(a).map((l) => l.id), weaponLayerId(a)];
+export const loadLayers = (a: Appearance) => loadCharAtlases(layerIds(a));
+/** True when every atlas of this look has loaded (a missing one sends the game back to the procedural puppet). */
+export const layersReady = (a: Appearance) => layerIds(a).every((id) => !!getAtlas(id));
+
+/** A survivor built from tinted Blender layers (body, clothes, hair ...) that all share frame names, so one pose picks one frame from each. */
+export class LayeredFigure implements Figure {
+  readonly container = new Container();
+  private parts: { sprite: Sprite; atlas: Atlas }[] = [];
+  private held: Sprite; private weapon: Atlas;
+  private oct = -1; private mv = false; private sx: number; private sy: number;
+  constructor(a: Appearance) {
+    const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 }); this.container.addChild(shadow);
+    for (const l of layerStack(a)) {
+      const atlas = getAtlas(l.id)!, sprite = new Sprite(atlas.sheet.textures['idle_S_00']); sprite.anchor.set(ANCHOR.x, ANCHOR.y); sprite.tint = l.tint; this.container.addChild(sprite); this.parts.push({ sprite, atlas });
+    }
+    this.weapon = getAtlas(weaponLayerId(a))!; this.held = new Sprite(); this.held.visible = false; this.container.addChild(this.held);
+    const b = buildOf(a); this.sx = BASE * b.girth; this.sy = BASE * b.height;
+  }
+  update(p: PoseParams, fx: number, fy: number) {
+    this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
+    const lead = this.parts[0].atlas, { clip, i } = pickClip(p, (c) => lead.len.get(c) ?? 0), want = octant(fx, fy);
+    if (this.oct < 0) this.oct = want;
+    else if (want !== this.oct) {
+      const sa = Math.atan2((fx + fy) / 2, fx - fy), d = Math.abs(Math.atan2(Math.sin(sa - this.oct * Math.PI / 4), Math.cos(sa - this.oct * Math.PI / 4)));
+      if (d > Math.PI / 8 + 0.2) this.oct = want;
+    }
+    const { name, mirror } = frameName(clip, this.oct, i), anc = clip === 'death' ? ANCHOR_LOW : ANCHOR, sx = mirror ? -this.sx : this.sx;
+    for (const { sprite, atlas } of this.parts) { sprite.texture = atlas.sheet.textures[name] ?? atlas.sheet.textures['idle_S_00']; sprite.anchor.set(anc.x, anc.y); sprite.scale.set(sx, this.sy); }
+    const w = p.weapon, tex = clip === 'swing' || clip === 'aim' || clip === 'fire' ? this.weapon.sheet.textures[name]
+      : (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? this.weapon.sheet.textures[`${w}_${name}`] : undefined;
+    this.held.visible = !!tex;
+    if (tex) { this.held.texture = tex; this.held.anchor.set(anc.x, anc.y); this.held.scale.set(sx, this.sy); }
+  }
+  destroy() { this.container.destroy({ children: true }); }
+}
+export function makeSurvivorFigure(a: Appearance): Figure { return layersReady(a) ? new LayeredFigure(a) : new Puppet(lookOf(a)); }

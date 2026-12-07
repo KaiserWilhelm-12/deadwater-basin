@@ -32,7 +32,7 @@ export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip;
   return { clip: 'idle', i: Math.floor(p.t * 3) % Math.max(1, len('idle')) };
 }
 
-interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
+export interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
 const atlases = new Map<string, Atlas>();
 const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', 'lunge'];
 export async function loadCharAtlases(ids: string[]): Promise<void> {
@@ -47,6 +47,7 @@ export async function loadCharAtlases(ids: string[]): Promise<void> {
     } catch { /* atlas missing: the puppet is used instead */ }
   }));
 }
+export const getAtlas = (id: string): Atlas | undefined => atlases.get(id);
 export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
 /** Atlases a survivor needs: the body and its weapon-in-hand layer (bat/pistol frames for idle, walk and hit). */
 export const survivorAtlases = (look: Look) => [atlasId(look), `${atlasId(look)}_w`];

@@ -1,0 +1,138 @@
+[
+ {
+  "id": "drifter",
+  "name": "Drifter",
+  "blurb": "Light on your feet. Fit and quiet.",
+  "skills": {
+   "fitness": 2,
+   "stealth": 2
+  },
+  "items": {
+   "water": 1,
+   "canned": 1,
+   "knife": 1
+  }
+ },
+ {
+  "id": "paramedic",
+  "name": "Paramedic",
+  "blurb": "Knows wounds. Starts with dressings.",
+  "skills": {
+   "firstaid": 3,
+   "fitness": 1
+  },
+  "items": {
+   "bandage": 3,
+   "splint": 1,
+   "painkillers": 1
+  }
+ },
+ {
+  "id": "mechanic",
+  "name": "Mechanic",
+  "blurb": "Keeps engines alive.",
+  "skills": {
+   "mechanics": 3,
+   "strength": 1
+  },
+  "items": {
+   "repair": 1,
+   "fuel": 1,
+   "crowbar": 1
+  }
+ },
+ {
+  "id": "carpenter",
+  "name": "Carpenter",
+  "blurb": "Builds fast and sturdy.",
+  "skills": {
+   "carpentry": 3,
+   "strength": 1
+  },
+  "items": {
+   "hammer": 1,
+   "nails": 20,
+   "planks": 3
+  }
+ },
+ {
+  "id": "farmhand",
+  "name": "Farmhand",
+  "blurb": "Grows and gathers food.",
+  "skills": {
+   "farming": 3,
+   "foraging": 2,
+   "cooking": 1
+  },
+  "items": {
+   "trowel": 1,
+   "seed_tomato": 3,
+   "seed_corn": 3,
+   "pot": 1
+  }
+ },
+ {
+  "id": "officer",
+  "name": "Officer",
+  "blurb": "Trained with a sidearm.",
+  "skills": {
+   "shooting": 3,
+   "melee": 1
+  },
+  "items": {
+   "pistol": 1,
+   "ammo": 12,
+   "bandage": 1
+  }
+ },
+ {
+  "id": "cook",
+  "name": "Cook",
+  "blurb": "Makes a little food go a long way.",
+  "skills": {
+   "cooking": 3,
+   "foraging": 1
+  },
+  "items": {
+   "pot": 1,
+   "knife": 1,
+   "canned": 3
+  }
+ },
+ {
+  "id": "courier",
+  "name": "Courier",
+  "blurb": "Runs all day. Knows the back streets.",
+  "skills": {
+   "fitness": 3,
+   "stealth": 1
+  },
+  "items": {
+   "water": 2,
+   "canned": 1
+  }
+ },
+ {
+  "id": "labourer",
+  "name": "Labourer",
+  "blurb": "Strong back and a swing to match.",
+  "skills": {
+   "strength": 3,
+   "melee": 1
+  },
+  "items": {
+   "axe": 1,
+   "water": 1
+  }
+ },
+ {
+  "id": "unemployed",
+  "name": "Unemployed",
+  "blurb": "No head start. Take the trait points.",
+  "skills": {},
+  "items": {
+   "canned": 2,
+   "water": 2
+  }
+ }
+]

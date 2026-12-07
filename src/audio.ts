@@ -6,6 +6,7 @@ export class Sfx {
   private master!: GainNode;
   private noiseBuf!: AudioBuffer;
   private wind!: GainNode;
+  private rain!: GainNode;
   muted = localStorage.getItem(MUTE_KEY) === '1';
 
   /** Create/resume the context. Must be called from a user gesture (browsers block autoplay). */
@@ -17,7 +18,7 @@ export class Sfx {
     this.master = this.ctx.createGain();
     this.master.gain.value = this.muted ? 0 : 0.8;
     this.master.connect(this.ctx.destination);
-    const len = this.ctx.sampleRate * 2;
+    const len = this.ctx.sampleRate * 4;
     this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -33,6 +34,9 @@ export class Sfx {
   /** 0 day..1 night: the wind rises after dark. */
   setNight(dark: number) { if (this.ctx) this.wind.gain.setTargetAtTime(0.03 + dark * 0.05, this.ctx.currentTime, 1); }
 
+  /** Rain is only heard while it rains (0..1); the bed used to run all the time and read as static. */
+  setRain(level: number) { if (this.ctx) this.rain.gain.setTargetAtTime(level * 0.05, this.ctx.currentTime, 0.8); }
+
   private noise(loop = false) {
     const s = this.ctx!.createBufferSource();
     s.buffer = this.noiseBuf; s.loop = loop;
@@ -42,7 +46,7 @@ export class Sfx {
   private beds() {
     const c = this.ctx!;
     const rain = this.noise(true), hp = c.createBiquadFilter(), lp = c.createBiquadFilter(), rg = c.createGain();
-    hp.type = 'highpass'; hp.frequency.value = 900; lp.type = 'lowpass'; lp.frequency.value = 7000; rg.gain.value = 0.05;
+    hp.type = 'highpass'; hp.frequency.value = 900; lp.type = 'lowpass'; lp.frequency.value = 5200; rg.gain.value = 0; this.rain = rg;
     rain.connect(hp).connect(lp).connect(rg).connect(this.master); rain.start();
     const w = this.noise(true), wl = c.createBiquadFilter(), lfo = c.createOscillator(), lg = c.createGain();
     wl.type = 'lowpass'; wl.frequency.value = 380; this.wind = c.createGain(); this.wind.gain.value = 0.03;

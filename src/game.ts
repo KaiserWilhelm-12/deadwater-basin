@@ -18,11 +18,12 @@ import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
+import { loadLayers, makeSurvivorFigure } from './anim/layered';
 import { craft } from './sim/craft';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
 import { BaseLayer } from './baselayer';
 import { loadProps } from './anim/propsheet';
-import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
+import { type Figure, makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
 import { Interp } from './interp';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
@@ -119,13 +120,15 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   if (import.meta.env.DEV) (window as unknown as { __dwm: GameMap }).__dwm = map;
   if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
-  await loadCharAtlases(survivorAtlases(lookOf()));
-  const pAnim = new Animator('player');
-  let pPuppet = makeFigure(SURVIVORS[s.player.look] ?? SURVIVORS[0]);
-  objects.addChild(pPuppet.container);
-  const setLook = () => { // new game may pick a different survivor; its atlas loads on demand
-    void loadCharAtlases(survivorAtlases(lookOf())).then(() => { pPuppet.destroy(); pPuppet = makeFigure(lookOf()); objects.addChild(pPuppet.container); pAnim.reset(); });
+  /** The player's figure: layered Blender sprites from the creator, or the numbered survivor for older saves. */
+  const buildFigure = async (): Promise<Figure> => {
+    const a = s.player.app; if (a) { await loadLayers(a); return makeSurvivorFigure(a); }
+    await loadCharAtlases(survivorAtlases(lookOf())); return makeFigure(lookOf());
   };
+  const pAnim = new Animator('player');
+  let pPuppet = await buildFigure();
+  objects.addChild(pPuppet.container);
+  const setLook = () => { void buildFigure().then((f) => { pPuppet.destroy(); pPuppet = f; objects.addChild(pPuppet.container); pAnim.reset(); }); };
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
   { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
@@ -259,7 +262,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
-    sfx.setNight(dk);
+    sfx.setNight(dk); sfx.setRain(Math.min(1, precip(s)));
     flash = Math.max(0, flash - frameDt);
     if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
     ui.clear();

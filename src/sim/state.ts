@@ -1,5 +1,6 @@
 import { ItemId, LOOT_BY_KIND, LOOT_TABLE, TUNING, WeaponId } from './items';
-import { newSkills, PROFESSIONS, Skills } from './skills';
+import { newSkills, PROFESSIONS, Skills, validTraits } from './skills';
+import { Appearance, fullName, sanitizeAppearance } from './appearance';
 import type { Wound } from './body';
 import { buildingAtTile, GameMap, isBlocked, nearestFree, Tile, tileAt } from './map';
 import { CH, CPR } from './worldgen';
@@ -39,10 +40,10 @@ export interface Player {
   stamina?: number;
   /** Body: wounds by part, infection 0..1 (1 = death), seconds of painkiller left. */
   wounds: Wound[]; infection: number; numb?: number; /** Seconds until foraging or fishing can be tried again. */ actCd?: number; /** 0..100, body warmth (cold weather drains it). */ warmth?: number;
-  name?: string; profession?: string; traits?: string[]; skills: Skills;
+  name?: string; profession?: string; traits?: string[]; skills: Skills; /** Creator look (layered sprites); older saves keep the numbered survivor look. */ app?: Appearance;
 }
 /** What the character-creation screen produces. */
-export interface Character { name: string; profession: string; traits: string[]; look?: number }
+export interface Character { name: string; profession: string; traits: string[]; look?: number; app?: Appearance }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;
   player: Player; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
@@ -168,10 +169,12 @@ export function cullFar(s: GameState) {
 /** Name, profession (starting skills and kit) and traits. */
 export function applyCharacter(s: GameState, ch: Character) {
   const prof = PROFESSIONS.find((p) => p.id === ch.profession) ?? PROFESSIONS[0], p = s.player;
-  p.name = ch.name.trim().slice(0, 20) || 'Survivor'; p.profession = prof.id; p.traits = [...ch.traits]; if (ch.look !== undefined) p.look = ch.look;
+  if (ch.app) { p.app = sanitizeAppearance(ch.app); if (!ch.name.trim()) ch = { ...ch, name: fullName(p.app) }; }
+  const traits = validTraits(ch.traits) ? ch.traits : [];
+  p.name = ch.name.trim().slice(0, 20) || 'Survivor'; p.profession = prof.id; p.traits = [...traits]; if (ch.look !== undefined) p.look = ch.look;
   p.skills = newSkills(prof.skills);
-  if (ch.traits.includes('fit')) p.skills.fitness.lvl += 1;
-  if (ch.traits.includes('strong')) p.skills.strength.lvl += 1;
+  if (traits.includes('fit')) p.skills.fitness.lvl += 1;
+  if (traits.includes('strong')) p.skills.strength.lvl += 1;
   s.inv = { canned: 1, water: 1, bat: 1 };
   for (const [id, n] of Object.entries(prof.items) as [ItemId, number][]) s.inv[id] = (s.inv[id] ?? 0) + n;
 }
