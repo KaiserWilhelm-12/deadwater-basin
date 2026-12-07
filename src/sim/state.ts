@@ -38,7 +38,7 @@ export interface Player {
   /** 0..1: sprinting drains it, resting refills it. */
   stamina?: number;
   /** Body: wounds by part, infection 0..1 (1 = death), seconds of painkiller left. */
-  wounds: Wound[]; infection: number; numb?: number;
+  wounds: Wound[]; infection: number; numb?: number; /** Seconds until foraging or fishing can be tried again. */ actCd?: number;
   name?: string; profession?: string; traits?: string[]; skills: Skills;
 }
 /** What the character-creation screen produces. */

@@ -10,6 +10,7 @@ import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
 import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
+import { crateMove, crateNear, dayOf, nearFire, SEASONS, seasonOf } from './sim/homestead';
 import { isBleeding, PART_NAMES, WOUND_DEF } from './sim/body';
 import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
 import { playerNoise } from './sim/zombie';
@@ -36,6 +37,7 @@ export interface Hud {
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
+  crate: { id: number; items: Partial<Record<ItemId, number>> } | null; nearFire: boolean; season: string; day28: number;
 }
 export interface MapInfo {
   img: HTMLCanvasElement; size: number; places: { kind: string; name: string; x: number; y: number }[];
@@ -43,7 +45,7 @@ export interface MapInfo {
 }
 export interface Controller {
   toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
-  create(ch: Character): void; take(cid: number, id: ItemId): void; drop(id: ItemId): void;
+  create(ch: Character): void; take(cid: number, id: ItemId): void; crateMove(id: ItemId, toCrate: boolean): void; drop(id: ItemId): void;
 }
 
 /** The nearest named place within reach, for the location readout. */
@@ -136,6 +138,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     equip: (w) => equip(s, w),
     take: (cid, id) => { takeFrom(s, cid, id); },
     drop: (id) => { dropItem(s, id); },
+    crateMove: (id, toCrate) => { const c = crateNear(s); if (c) crateMove(s, c.id, id, toCrate); },
     craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
     cycleQuality: () => { const k = Object.keys(PRESETS); localStorage.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
@@ -267,6 +270,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '', creating,
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
+        crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(), nearFire: nearFire(s), season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
         container: (() => { const c = containerNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
     }

@@ -4,6 +4,7 @@ import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
 import { interactBase, tickBase, useWorldItem } from './base';
+import { tickHome } from './homestead';
 import { rand } from './rng';
 import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
@@ -20,7 +21,7 @@ const addItem = (s: GameState, id: ItemId, n: number) => { s.inv[id] = have(s, i
 /** Use an item: eat or drink, treat a wound, or place something in the world. Returns events (so the HUD can toast). */
 export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] {
   if (s.dead || have(s, id) <= 0) return [];
-  if (id === 'kit' || id === 'genset' || id === 'fuel') return m ? useWorldItem(s, m, id) : [];
+  if (id === 'kit' || id === 'genset' || id === 'fuel' || id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return m ? useWorldItem(s, m, id) : [];
   const p = s.player, def = ITEMS[id], aid = p.skills.firstaid.lvl;
   const msgs: GameEvent[] = [];
   if (id === 'bandage') {
@@ -160,6 +161,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.hurtT = Math.max(0, p.hurtT - dt);
 
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
+  tickHome(s, dt, ev);
   const driving = tickBase(s, m, input.mx, input.my, dt, ev);
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;

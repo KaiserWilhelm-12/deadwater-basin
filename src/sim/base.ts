@@ -1,6 +1,7 @@
 import { ItemId, TUNING } from './items';
 import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
+import { fish, forage, homeAction, homeInteract, placeHome, wildAction } from './homestead';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot(a.x - bx, a.y - by);
@@ -39,8 +40,9 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
 };
 
 /** Kit, generator and fuel are "used" by placing them in the world. */
-export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'fuel'): GameEvent[] {
+export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
   const p = s.player;
+  if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return placeHome(s, m, id);
   if (s.dead || have(s, id) <= 0 || p.driving) return [];
   const take = () => { s.inv[id] = have(s, id) - 1; };
   if (id === 'kit') {
@@ -82,6 +84,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     if (!g.on && g.fuel <= 0) { ev.push(msg('Generator needs fuel')); return true; }
     g.on = !g.on; ev.push(msg(g.on ? 'Generator running (it is loud)' : 'Generator off')); return true;
   }
+  if (homeInteract(s, ev)) return true;
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
     s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), Tile.Floor);
@@ -131,11 +134,13 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) return g.on ? 'STOP' : 'START';
+  const home = homeAction(s);
+  if (home) return home;
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) return bar.door ? 'OPEN' : 'REMOVE';
   if (m && doorNear(s, m)) return 'CLOSE';
   if (m && windowNear(s, m)) return 'SMASH';
-  return null;
+  return m ? wildAction(s, m) : null;
 }
 
 function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {

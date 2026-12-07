@@ -64,3 +64,32 @@ describe('windows', () => {
     expect(isBlocked(m, 20.5, 20.5)).toBe(false);
   });
 });
+
+import { craft } from '../src/sim/craft';
+import { tickHome, seasonOf } from '../src/sim/homestead';
+describe('homestead', () => {
+  it('places a campfire, lights it, cooks, and a plot ripens and harvests', () => {
+    const s = fresh(); s.player.x = 8.5; s.player.y = 9.5; s.player.fx = 0; s.player.fy = 1;
+    s.inv.campfire = 1; s.inv.wood = 3; s.inv.fish = 1; s.inv.pot = 1;
+    useItem(s, 'campfire', map);
+    expect(s.fires.length).toBe(1);
+    const f = s.fires[0]; s.player.x = f.x; s.player.y = f.y - 1;
+    step(s, map, { ...idle, interact: true });
+    expect(f.lit).toBe(true);
+    expect(craft(s, 'grilled').length).toBeGreaterThan(0);
+    expect(s.inv.grilled).toBe(1);
+    // plot
+    s.plots.push({ id: 99, x: s.player.x + 6, y: s.player.y, crop: 'tomato', grown: 0, watered: 0 });
+    s.time = 0; // spring
+    for (let i = 0; i < 2200 / TUNING.dt / 10; i++) tickHome(s, TUNING.dt * 10, []);
+    expect(s.plots[0].grown).toBeGreaterThan(1100);
+    s.player.x = s.plots[0].x; s.player.y = s.plots[0].y - 1;
+    step(s, map, { ...idle, interact: true });
+    expect(s.inv.tomato ?? 0).toBeGreaterThan(0);
+    expect(seasonOf(s)).toBe(0);
+  });
+  it('a campfire needs to be lit to cook', () => {
+    const s = fresh(); s.inv.fish = 1;
+    expect(craft(s, 'grilled')).toEqual([{ t: 'msg', text: 'Cannot make that: needs a lit fire' }]);
+  });
+});

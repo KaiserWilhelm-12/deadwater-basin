@@ -107,6 +107,14 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
               <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}><span style={{ flex: 1 }}>{ITEM_NAMES[id]} x{n} <span style={{ opacity: 0.6 }}>({(ITEMS[id].w * n).toFixed(1)} kg)</span></span><button style={small} onClick={() => ctl().take(hud.container!.id, id)}>Take</button></div>
             ))}
           </div>)}
+        {hud.crate && (
+          <div style={{ border: '1px solid #8bc34a', borderRadius: 8, padding: 8, marginBottom: 10 }}>
+            <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Storage crate</div>
+            {!Object.keys(hud.crate.items).length && <div style={{ opacity: 0.7 }}>Empty. Use Store on pack items below.</div>}
+            {(Object.entries(hud.crate.items) as [ItemId, number][]).map(([id, n]) => (
+              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}><span style={{ flex: 1 }}>{ITEM_NAMES[id]} x{n}</span><button style={small} onClick={() => ctl().crateMove(id, false)}>Take 1</button></div>
+            ))}
+          </div>)}
         {!ids.length && <div style={{ opacity: 0.7 }}>Your pack is empty.</div>}
         {CATS.map(([title, cats]) => {
           const rows = ids.filter((id) => cats.includes(ITEMS[id].cat)); if (!rows.length) return null;
@@ -119,6 +127,8 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
                 {d.cat === 'weapon' && <button style={{ ...small, borderColor: hud.weapon === id ? '#e6c24a' : '#6c8a7a' }} onClick={() => ctl().equip(id as WeaponId)}>{hud.weapon === id ? 'Equipped' : 'Equip'}</button>}
                 {(d.cat === 'food' || d.cat === 'drink' || d.cat === 'medical') && <button style={small} onClick={() => ctl().use(id)}>{d.cat === 'medical' ? 'Treat' : d.cat === 'drink' ? 'Drink' : 'Eat'}</button>}
                 {(id === 'kit' || id === 'genset' || id === 'fuel') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
+                {hud.crate && <button style={small} onClick={() => ctl().crateMove(id, true)}>Store 1</button>}
+                {(id === 'kit' || id === 'genset' || id === 'fuel' || d.cat === 'placeable' || d.cat === 'seed') && id !== 'kit' && id !== 'genset' && id !== 'fuel' && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
                 <button style={small} onClick={() => ctl().drop(id)}>Drop</button>
               </div>);
             })}
@@ -195,7 +205,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <Bar label="Stamina" v={hud.stamina * 100} color="#8bc34a" />
         <Bar label="Food" v={hud.hunger} color="#c79a3a" />
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
-        <div>Day {hud.day} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
+        <div>Day {hud.day} {hud.season} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
         {hud.place && <div style={{ color: '#f2e6b8' }}>{hud.place}</div>}
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>
@@ -233,8 +243,8 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <div style={{ position: 'absolute', right: SAFE.right, bottom: 140, background: 'rgba(14,21,19,0.92)', border: '2px solid #6c8a7a', borderRadius: 12, padding: 10, pointerEvents: 'auto', minWidth: 220 }}>
           <div style={{ marginBottom: 6, fontWeight: 'bold' }}>Craft</div>
           {RECIPES.map((r) => (
-            <button key={r.id} disabled={!canCraft(hud.inv, r)} style={{ ...btn, display: 'block', width: '100%', textAlign: 'left', marginBottom: 6, padding: '6px 10px', opacity: canCraft(hud.inv, r) ? 1 : 0.45 }} onClick={() => ctl().craft(r.id)}>
-              {r.name}<div style={{ font: '11px monospace', opacity: 0.8 }}>needs {Object.entries(r.needs).map(([id, n]) => `${n} ${ITEM_NAMES[id as ItemId]} (have ${hud.inv[id as ItemId] ?? 0})`).join(', ')}</div>
+            <button key={r.id} disabled={!canCraft(hud.inv, r, { nearFire: hud.nearFire })} style={{ ...btn, display: 'block', width: '100%', textAlign: 'left', marginBottom: 6, padding: '6px 10px', opacity: canCraft(hud.inv, r, { nearFire: hud.nearFire }) ? 1 : 0.45 }} onClick={() => ctl().craft(r.id)}>
+              {r.name}<div style={{ font: '11px monospace', opacity: 0.8 }}>{r.station === 'fire' ? 'at a lit fire: ' : ''}needs {Object.entries(r.needs).map(([id, n]) => `${n} ${ITEM_NAMES[id as ItemId]} (have ${hud.inv[id as ItemId] ?? 0})`).join(', ')}</div>
             </button>
           ))}
         </div>
