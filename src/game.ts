@@ -2,7 +2,7 @@ import { Application, Assets, Container, Graphics } from 'pixi.js';
 import { EntityLayer } from './entities';
 import { Input } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
-import { ItemId, TUNING, WeaponId } from './sim/items';
+import { ItemId, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
 import { buildingAtTile, GameMap, generateMap, insideBuilding } from './sim/map';
 import type { RegionData } from './sim/region';
 import { RegionWorld } from './sim/worldgen';
@@ -152,7 +152,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
-    m: ctl.toggleMute, q: () => ctl.equip(s.weapon === 'bat' ? 'pistol' : s.weapon === 'pistol' ? 'fists' : 'bat'), r: () => s.dead && ctl.restart(),
+    m: ctl.toggleMute, q: () => { const o = ['fists' as WeaponId, ...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0)]; ctl.equip(o[(o.indexOf(s.weapon) + 1) % o.length] as any); }, r: () => s.dead && ctl.restart(),
   };
   input.onKey = (k) => hotkeys[k]?.();
   const persist = () => save();

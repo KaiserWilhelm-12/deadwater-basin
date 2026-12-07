@@ -55,7 +55,7 @@ export function placeHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | '
 export function homeAction(s: GameState): string | null {
   const p = s.player;
   const f = nearest(s.fires, p.x, p.y, 1.6);
-  if (f) return f.lit ? (have(s, 'wood') ? 'ADD WOOD' : 'FIRE') : have(s, 'wood') || f.fuel > 0 ? 'LIGHT' : 'NO WOOD';
+  if (f) return f.lit ? (have(s, 'wood') ? 'ADD WOOD' : 'FIRE') : have(s, 'wood') || f.fuel > 0 ? 'LIGHT' : 'NEED WOOD';
   const pl = nearest(s.plots, p.x, p.y, 1.6);
   if (pl) return pl.grown >= CROPS[cropSeed(pl.crop)].secs ? 'HARVEST' : have(s, 'water') && pl.watered <= 0 ? 'WATER' : 'GROWING';
   return nearest(s.crates, p.x, p.y, 1.6) ? 'CRATE' : null;

@@ -177,7 +177,7 @@ function CharacterScreen({ ctl }: { ctl: () => Controller }) {
         <div style={{ opacity: 0.7, marginBottom: 4 }}>Traits: {left} points left (flaws give points back)</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 18 }}>
           {TRAITS.map((t) => { const on = traits.includes(t.id), dis = !on && t.cost > 0 && t.cost > left; return (
-            <button key={t.id} disabled={dis} style={{ ...btn, textAlign: 'left', padding: '8px 12px', opacity: dis ? 0.4 : 1, borderColor: on ? '#e6c24a' : '#6c8a7a' }} onClick={() => toggle(t.id, t.cost)}>{t.name} ({t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`})<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{t.blurb}</div></button>); })}
+            <button key={t.id} disabled={dis} style={{ ...btn, textAlign: 'left', padding: '8px 12px', opacity: dis ? 0.4 : 1, borderColor: on ? '#e6c24a' : '#6c8a7a' }} onClick={() => toggle(t.id, t.cost)}>{t.name} ({t.cost > 0 ? `costs ${t.cost}` : `gives ${-t.cost}`})<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{t.blurb}</div></button>); })}
         </div>
         <button style={{ ...btn, padding: '12px 32px', fontSize: 20, borderColor: '#e6c24a' }} onClick={() => ctl().create({ name, profession: prof, traits, look })}>Begin</button>
       </div>
@@ -230,13 +230,13 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <button style={{ ...btn, width: 64, height: 64, borderColor: packTab ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setPackTab((t) => (t ? null : 'items'))}>PACK (I)</button>
         <button style={{ ...btn, width: 64, height: 64, borderColor: craftOpen ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setCraftOpen((o) => !o)}>CRAFT (C)</button>
         <button style={{ ...btn, width: 64, height: 64, borderColor: hud.sneak ? '#e6c24a' : '#6c8a7a', background: hud.sneak ? 'rgba(80,70,20,0.85)' : btn.background }} onPointerDown={() => ctl().toggleSneak()}>{hud.sneak ? 'SNEAK ON' : 'SNEAK'}</button>
-        <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot || hud.ctx ? '#e6c24a' : '#6c8a7a' }}
+        <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot || hud.ctx ? '#e6c24a' : '#6c8a7a', opacity: hud.ctx === 'NEED WOOD' ? 0.5 : 1 }}
           onPointerDown={() => ctl().interact()}>{hud.ctx ?? 'LOOT (E)'}</button>
         <button style={{ ...btn, width: 100, height: 100, borderRadius: 50, background: 'rgba(150,40,35,0.8)' }}
           onPointerDown={() => ctl().attackHeld(true)} onPointerUp={() => ctl().attackHeld(false)}
           onPointerCancel={() => ctl().attackHeld(false)} onPointerLeave={() => ctl().attackHeld(false)}>ATTACK</button>
       </div>
-      <div style={{ position: 'absolute', left: '50%', top: 80, transform: 'translateX(-50%)', textAlign: 'center' }}>
+      <div style={{ position: 'absolute', left: '50%', top: 80, transform: 'translateX(-50%)', textAlign: 'center', zIndex: 60, pointerEvents: 'none' }}>
         {hud.toasts.map((t) => <div key={t.id} style={{ background: 'rgba(0,0,0,0.6)', padding: '4px 10px', marginBottom: 4, borderRadius: 6 }}>{t.text}</div>)}
       </div>
       {craftOpen && (

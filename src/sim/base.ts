@@ -60,7 +60,10 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'w
     if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road) return [msg('Cannot build there')];
     if (s.barricades.some((x) => x.x === cx && x.y === cy)) return [msg('Already built here')];
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - cx) < 0.95 && Math.abs(o.y - cy) < 0.95;
-    if (inBox(p) || s.zombies.some(inBox) || s.cars.some(inBox) || s.crates.some(inBox)) return [msg('Something is in the way')];
+    if (inBox(p)) return [msg('You are standing there. Step back')];
+    if (s.zombies.some(inBox)) return [msg('An infected is in the way')];
+    if (s.cars.some(inBox)) return [msg('A vehicle is in the way')];
+    if (s.crates.some(inBox)) return [msg('A crate is in the way')];
     s.barricades.push({ id: s.nextId++, x: cx, y: cy, hp: TUNING.barricadeHp * 2 * FX.barricadeHp(p.skills.carpentry.lvl), wall: true, under: t });
     setTile(m, tx, ty, Tile.Obstacle); take();
     const ev: GameEvent[] = [msg('Wall built')]; xpGain(s, 'carpentry', 6, ev);
