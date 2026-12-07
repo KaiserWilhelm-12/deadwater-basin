@@ -1,6 +1,7 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
 import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
+import { SURVIVORS } from './anim/look';
 import { PROFESSIONS, TRAITS, SKILL_NAMES } from './sim/skills';
 import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId } from './sim/items';
 
@@ -144,6 +145,7 @@ const POINTS = 8;
 function CharacterScreen({ ctl }: { ctl: () => Controller }) {
   const [name, setName] = useState('Survivor');
   const [prof, setProf] = useState(PROFESSIONS[0].id);
+  const [look, setLook] = useState(Math.floor(Math.random() * SURVIVORS.length));
   const [traits, setTraits] = useState<string[]>([]);
   const spent = traits.reduce((a, id) => a + (TRAITS.find((t) => t.id === id)?.cost ?? 0), 0);
   const left = POINTS - spent;
@@ -154,6 +156,10 @@ function CharacterScreen({ ctl }: { ctl: () => Controller }) {
       <div style={{ width: 'min(760px, 94vw)', padding: '20px 0' }}>
         <div style={{ font: 'bold 28px monospace', marginBottom: 12 }}>Who are you?</div>
         <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ ...btn, width: '100%', padding: '8px 12px', fontSize: 18, marginBottom: 14 }} />
+        <div style={{ opacity: 0.7, marginBottom: 4 }}>Appearance</div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 12 }}>
+          {SURVIVORS.map((l, i) => <button key={l.name} style={{ ...btn, padding: '4px 10px', fontSize: 12, borderColor: look === i ? '#e6c24a' : '#6c8a7a' }} onClick={() => setLook(i)}>{l.name.split(' (')[0]}</button>)}
+        </div>
         <div style={{ opacity: 0.7, marginBottom: 4 }}>Profession (a head start, never a lock-out)</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 6 }}>
           {PROFESSIONS.map((p) => <button key={p.id} style={{ ...btn, textAlign: 'left', padding: '8px 12px', borderColor: prof === p.id ? '#e6c24a' : '#6c8a7a' }} onClick={() => setProf(p.id)}>{p.name}<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{p.blurb}</div></button>)}
@@ -164,7 +170,7 @@ function CharacterScreen({ ctl }: { ctl: () => Controller }) {
           {TRAITS.map((t) => { const on = traits.includes(t.id), dis = !on && t.cost > 0 && t.cost > left; return (
             <button key={t.id} disabled={dis} style={{ ...btn, textAlign: 'left', padding: '8px 12px', opacity: dis ? 0.4 : 1, borderColor: on ? '#e6c24a' : '#6c8a7a' }} onClick={() => toggle(t.id, t.cost)}>{t.name} ({t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`})<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{t.blurb}</div></button>); })}
         </div>
-        <button style={{ ...btn, padding: '12px 32px', fontSize: 20, borderColor: '#e6c24a' }} onClick={() => ctl().create({ name, profession: prof, traits })}>Begin</button>
+        <button style={{ ...btn, padding: '12px 32px', fontSize: 20, borderColor: '#e6c24a' }} onClick={() => ctl().create({ name, profession: prof, traits, look })}>Begin</button>
       </div>
     </div>
   );

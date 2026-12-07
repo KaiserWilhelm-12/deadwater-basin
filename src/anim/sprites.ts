@@ -51,7 +51,7 @@ export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
 /** Atlases a survivor needs: the body and its weapon-in-hand layer (bat/pistol frames for idle, walk and hit). */
 export const survivorAtlases = (look: Look) => [atlasId(look), `${atlasId(look)}_w`];
 /** The infected archetypes, loaded up front; survivors load on demand. */
-export const INFECTED_ATLASES = ['fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler'];
+export const INFECTED_ATLASES = ['fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler', 'mechanic', 'teacher', 'jogger'];
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }; // lying bodies are rendered higher in the cell
 const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];

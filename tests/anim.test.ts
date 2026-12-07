@@ -38,9 +38,9 @@ describe('anim', () => {
     const j = pose({ ...NEUTRAL, death: 1 });
     for (const [k, v] of Object.entries(j)) if (v) expect(v.z, k).toBeLessThan(0.2);
   });
-  it('has varied looks: 4 survivors and distinct infected archetypes', () => {
-    expect(SURVIVORS.length).toBe(4);
-    expect(new Set([0, 1, 2, 3, 4, 5].map((i) => zombieLook(i).name)).size).toBe(6);
+  it('has varied looks: 8 survivors and distinct infected archetypes', () => {
+    expect(SURVIVORS.length).toBe(8);
+    expect(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => zombieLook(i).name)).size).toBe(9);
     expect(zombieLook(7)).toEqual(zombieLook(7));
   });
 });

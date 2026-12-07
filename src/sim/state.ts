@@ -42,7 +42,7 @@ export interface Player {
   name?: string; profession?: string; traits?: string[]; skills: Skills;
 }
 /** What the character-creation screen produces. */
-export interface Character { name: string; profession: string; traits: string[] }
+export interface Character { name: string; profession: string; traits: string[]; look?: number }
 export interface GameState {
   version: number; rng: number; time: number; kills: number; dead: boolean; nextId: number; spawnT: number;
   player: Player; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
@@ -166,7 +166,7 @@ export function cullFar(s: GameState) {
 /** Name, profession (starting skills and kit) and traits. */
 export function applyCharacter(s: GameState, ch: Character) {
   const prof = PROFESSIONS.find((p) => p.id === ch.profession) ?? PROFESSIONS[0], p = s.player;
-  p.name = ch.name.trim().slice(0, 20) || 'Survivor'; p.profession = prof.id; p.traits = [...ch.traits];
+  p.name = ch.name.trim().slice(0, 20) || 'Survivor'; p.profession = prof.id; p.traits = [...ch.traits]; if (ch.look !== undefined) p.look = ch.look;
   p.skills = newSkills(prof.skills);
   if (ch.traits.includes('fit')) p.skills.fitness.lvl += 1;
   if (ch.traits.includes('strong')) p.skills.strength.lvl += 1;
@@ -184,14 +184,14 @@ export function createState(m: GameMap, seed: number, ch?: Character): GameState
   if (ch) applyCharacter(s, ch);
   if (m.src && m.start) { // region: start on a road, populate the neighbourhood, leave a car nearby
     s.player.x = m.start.x; s.player.y = m.start.y;
-    s.player.look = Math.floor(rand(s) * 4);
+    if (ch?.look === undefined) s.player.look = Math.floor(rand(s) * 8);
     resetDoors(m);
     s.cars.push({ id: s.nextId++, x: m.start.x + 6, y: m.start.y + 0.5, fx: 1, fy: 0, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
     seedAround(s, m);
     s.zombies = s.zombies.filter((z) => Math.hypot(z.x - m.start!.x, z.y - m.start!.y) > 40); // a calm first minute
     return s;
   }
-  s.player.look = Math.floor(rand(s) * 4); // which survivor model
+  if (ch?.look === undefined) s.player.look = Math.floor(rand(s) * 8); // which survivor model
   resetDoors(m); // barricades live on the shared map: a new game starts with every door open
   for (const b of m.buildings) {
     const used = new Set<string>();
