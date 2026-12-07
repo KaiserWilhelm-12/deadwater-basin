@@ -82,7 +82,7 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
   const savePreset = () => { const n = (pname.trim() || fullName(app)).slice(0, 24), all = { ...presets, [n]: serializePreset(current) }; localStorage.setItem(PRESET_KEY, JSON.stringify(all)); setPresets(all); setPname(''); };
   const tabs: [typeof tab, string][] = [['id', 'Identity'], ['hair', 'Hair & face'], ['clothes', 'Clothes'], ['acc', 'Accessories']];
   return (
-    <div style={{ position: 'absolute', inset: 0, background: 'rgba(8,12,11,0.96)', pointerEvents: 'auto', display: 'flex', color: '#e6efe9', font: '14px monospace', paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+    <div style={{ position: 'absolute', inset: 0, background: '#080c0b', zIndex: 100, pointerEvents: 'auto', display: 'flex', color: '#e6efe9', font: '14px monospace', paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
       <div style={{ width: 'min(360px, 34vw)', minWidth: 300, display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '12px 8px', gap: 8, overflow: 'hidden' }}>
         <div style={{ font: 'bold 22px monospace' }}>{fullName(app)}</div>
         <Preview app={app} facing={face} />

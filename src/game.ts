@@ -29,7 +29,8 @@ import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
 import { ChunkWorld, GroundTex } from './world';
 
-const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.85, high: 1 };
+const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.78, high: 1 };
+const NO_FIRES: { x: number; y: number; r: number }[] = [];
 const SAVE_KEY = 'deadwater.save.v1';
 const QUALITY_KEY = 'deadwater.quality';
 
@@ -133,6 +134,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let cam = worldToScreen(s.player.x, s.player.y);
   { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
   let lookX = 0, lookY = 0, carZ = 1;
+  let slowN = 0, dyn = 1, wasCreating = false;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
@@ -189,6 +191,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const frameDt = Math.min(t.deltaMS / 1000, 0.1);
     acc += frameDt;
     if (creating) acc = 0;
+    if (creating !== wasCreating) { wasCreating = creating; app.ticker.maxFPS = creating ? 8 : 0; } // the world is hidden behind the creator: do not burn battery drawing it
     let guard = 5; // clamp steps per frame so a stall cannot spiral
     while (acc >= TUNING.dt && guard-- > 0) {
       const ts0 = performance.now();
@@ -258,7 +261,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
     { const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, tw = ph > 0.5 && ph < 0.72 ? Math.sin((ph - 0.5) / 0.22 * Math.PI) : ph > 0.93 || ph < 0.04 ? Math.sin(((ph + (ph < 0.5 ? 1 : 0)) - 0.93) / 0.11 * Math.PI) : 0; // dusk and dawn: warm low sun
       if (tw > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xc8782a, alpha: tw * 0.16 }); }
-    atmos.renderDark(dk, world, p.x, p.y, s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })));
+    atmos.renderDark(dk, world, p.x, p.y, s.fires.length ? s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })) : NO_FIRES);
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
@@ -272,9 +275,13 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       ui.circle(v.knob.x, v.knob.y, 26).fill({ color: 0xffffff, alpha: 0.4 });
     }
 
-    toasts = toasts.map((x) => ({ ...x, t: x.t - frameDt })).filter((x) => x.t > 0);
+    if (toasts.length) { for (const x of toasts) x.t -= frameDt; if (toasts.some((x) => x.t <= 0)) toasts = toasts.filter((x) => x.t > 0); }
     frames++; fpsAcc += frameDt; hudAcc += frameDt; saveAcc += frameDt;
-    if (fpsAcc >= 0.5) { fps = Math.round(frames / fpsAcc); frames = 0; fpsAcc = 0; }
+    if (fpsAcc >= 0.5) {
+      fps = Math.round(frames / fpsAcc); frames = 0; fpsAcc = 0;
+      // Safari has no thermal API, so frame time is the signal: three seconds under 40 fps steps the render scale down (never below 0.6 of native); it does not climb back until the next launch
+      if (!creating && !document.hidden && fps < 40) { if (++slowN >= 6 && dyn > 0.62) { dyn = Math.max(0.6, dyn * 0.88); slowN = 0; app.renderer.resolution = Math.min(window.devicePixelRatio || 1, 2) * scale * dyn; } } else slowN = 0;
+    }
     if (saveAcc >= 5) { saveAcc = 0; save(); }
     if (hudAcc >= 0.1) {
       hudAcc = 0;
