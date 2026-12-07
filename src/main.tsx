@@ -21,7 +21,7 @@ function App() {
   }, []);
   return (
     <>
-      <div ref={host} style={{ position: 'fixed', inset: 0 }} />
+      <div ref={host} style={{ position: 'fixed', inset: 0, background: '#0b1210', visibility: hud && !hud.creating ? 'visible' : 'hidden' }} />
       {hud ? <HudView hud={hud} ctl={() => ctl.current!} /> : <div style={{ position: 'fixed', top: 8, left: 8, color: '#cfd8d3' }}>loading...</div>}
     </>
   );

@@ -3,7 +3,7 @@ import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
 import { SURVIVORS } from './anim/look';
 import { PROFESSIONS, TRAITS, SKILL_NAMES } from './sim/skills';
-import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId } from './sim/items';
+import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
 
 const mono: CSSProperties = { font: '12px monospace', color: '#cfd8d3' };
 const btn: CSSProperties = {
@@ -185,6 +185,30 @@ function CharacterScreen({ ctl }: { ctl: () => Controller }) {
   );
 }
 
+
+type Moodle = { id: string; glyph: string; col: string; tip: string };
+const lvlCol = (v: number, lo: number, hi: number) => (v <= lo ? '#d9483a' : v <= hi ? '#e6a23a' : '#e6d23a');
+function moodles(h: Hud): Moodle[] {
+  const o: Moodle[] = [];
+  if (h.hunger < 50) o.push({ id: 'food', glyph: 'F', col: lvlCol(h.hunger, 15, 30), tip: 'Hungry' });
+  if (h.thirst < 50) o.push({ id: 'water', glyph: 'W', col: lvlCol(h.thirst, 15, 30), tip: 'Thirsty' });
+  if (h.stamina < 0.3) o.push({ id: 'sta', glyph: 'S', col: lvlCol(h.stamina * 100, 10, 20), tip: 'Out of breath' });
+  if (h.warmth < 70) o.push({ id: 'cold', glyph: 'C', col: lvlCol(h.warmth, 30, 55), tip: 'Cold' });
+  if (h.body.wounds.some((w) => w.bleeding)) o.push({ id: 'bleed', glyph: 'B', col: '#d9483a', tip: 'Bleeding' });
+  if (h.body.infection > 0) o.push({ id: 'inf', glyph: 'I', col: '#9ac43a', tip: 'Infected' });
+  if (h.body.wounds.length) o.push({ id: 'hurt', glyph: 'H', col: '#e6a23a', tip: 'Injured' });
+  if (h.hp < 40) o.push({ id: 'hp', glyph: '!', col: '#d9483a', tip: 'Badly hurt' });
+  if (h.kg > h.cap * 0.85) o.push({ id: 'load', glyph: 'L', col: '#e6a23a', tip: 'Heavy load' });
+  return o;
+}
+const SHORT: Partial<Record<string, string>> = { canned: 'CAN', water: 'H2O', bandage: 'BAND', bat: 'BAT', pistol: 'GUN', knife: 'KNIFE', axe: 'AXE', crowbar: 'BAR', kit: 'KIT', genset: 'GEN', fuel: 'FUEL', fists: 'FIST' };
+function hotbar(h: Hud) {
+  const s: { id: string; weapon: boolean; short: string; name: string; count: number; label: string; active: boolean }[] = [];
+  for (const [id] of USABLE) s.push({ id, weapon: false, short: SHORT[id] ?? id.toUpperCase().slice(0, 5), name: ITEM_NAMES[id], count: h.inv[id] ?? 0, label: `x${h.inv[id] ?? 0}`, active: false });
+  for (const w of WEAPON_IDS) if (h.inv[w as ItemId]) s.push({ id: w, weapon: true, short: SHORT[w] ?? w.toUpperCase().slice(0, 5), name: ITEM_NAMES[w as ItemId], count: 1, label: w === 'pistol' ? `${h.inv.ammo ?? 0}` : '', active: h.weapon === w });
+  for (const id of ['kit', 'genset', 'fuel'] as const) if (h.inv[id]) s.push({ id, weapon: false, short: SHORT[id]!, name: ITEM_NAMES[id], count: h.inv[id]!, label: `x${h.inv[id]}`, active: false });
+  return s;
+}
 export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
   const mins = Math.floor(hud.secs / 60);
   const [craftOpen, setCraftOpen] = useState(false);
@@ -211,20 +235,20 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => setMapOpen(true)}>Map (N)</button>
       </div>
-      <div style={{ position: 'absolute', top: SAFE.top, right: SAFE.right, textAlign: 'right', pointerEvents: 'auto' }}>
-        <div style={{ marginBottom: 4 }}>Weapon: {hud.weapon} (Q)</div>
-        {USABLE.map(([id, key]) => (
-          <button key={id} disabled={!hud.inv[id]} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px', opacity: hud.inv[id] ? 1 : 0.4 }}
-            onClick={() => ctl().use(id)}>[{key}] {ITEM_NAMES[id]} x{hud.inv[id] ?? 0}</button>
+      <div style={{ position: 'absolute', top: SAFE.top, right: SAFE.right, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
+        {moodles(hud).map((m) => (
+          <div key={m.id} title={m.tip} style={{ width: 38, height: 38, borderRadius: 19, background: 'rgba(14,21,19,0.8)', border: `3px solid ${m.col}`, color: m.col, display: 'flex', alignItems: 'center', justifyContent: 'center', font: 'bold 15px monospace' }}>{m.glyph}</div>
         ))}
-        {(['kit', 'genset', 'fuel'] as const).filter((id) => hud.inv[id]).map((id) => (
-          <button key={id} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px' }} onClick={() => ctl().use(id)}>{ITEM_NAMES[id]} x{hud.inv[id]} (place)</button>
+      </div>
+      <div style={{ position: 'absolute', left: SAFE.left, bottom: `max(34px, env(safe-area-inset-bottom))`, display: 'flex', gap: 6, pointerEvents: 'auto' }}>
+        {hotbar(hud).map((s, i) => (
+          <button key={s.id} disabled={!s.count} title={s.name} style={{ ...btn, width: 58, height: 58, padding: 2, position: 'relative', opacity: s.count ? 1 : 0.4, borderColor: s.active ? '#e6c24a' : '#6c8a7a' }}
+            onClick={() => (s.weapon ? ctl().equip(s.id as WeaponId) : ctl().use(s.id as ItemId))}>
+            <span style={{ position: 'absolute', left: 4, top: 2, font: '10px monospace', opacity: 0.7 }}>{i + 1}</span>
+            <span style={{ font: 'bold 11px monospace', lineHeight: '12px', display: 'block', marginTop: 8 }}>{s.short}</span>
+            <span style={{ position: 'absolute', right: 4, bottom: 2, font: '11px monospace' }}>{s.label}</span>
+          </button>
         ))}
-        {(['bat', 'pistol'] as const).filter((w) => hud.inv[w]).map((w) => (
-          <button key={w} style={{ ...btn, display: 'block', marginLeft: 'auto', marginBottom: 4, padding: '8px 12px', borderColor: hud.weapon === w ? '#e6c24a' : '#6c8a7a' }}
-            onClick={() => ctl().equip(w)}>{ITEM_NAMES[w]}</button>
-        ))}
-        {!!hud.inv.ammo && <div>Ammo x{hud.inv.ammo}</div>}
       </div>
       <div style={{ position: 'absolute', right: `max(24px, env(safe-area-inset-right))`, bottom: `max(28px, env(safe-area-inset-bottom))`, display: 'flex', gap: 16, alignItems: 'flex-end', pointerEvents: 'auto' }}>
         <button style={{ ...btn, width: 64, height: 64, borderColor: packTab ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setPackTab((t) => (t ? null : 'items'))}>PACK (I)</button>
@@ -250,7 +274,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         </div>
       )}
       {!touchOnly && <div style={{ position: 'absolute', left: SAFE.left, bottom: 8, opacity: 0.7 }}>
-        WASD/arrows walk | Shift sprint | X sneak | M mute | Space or click attack | E loot | 1-3 use | Q weapon | C craft | N map | wheel zoom
+        WASD/arrows walk | Shift sprint | X sneak | M mute | Space or click attack | E loot | 1-9 hotbar | Q weapon | C craft | N map | wheel zoom
       </div>}
       {packTab && <PackPanel hud={hud} ctl={ctl} tab={packTab} setTab={setPackTab} />}
       {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}

@@ -152,6 +152,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
+    ...Object.fromEntries([4, 5, 6, 7, 8, 9].map((n) => [String(n), () => { const slots: [string, boolean][] = [...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0).map((w) => [w, true] as [string, boolean]), ...(['kit', 'genset', 'fuel'] as const).filter((i) => (s.inv[i] ?? 0) > 0).map((i) => [i, false] as [string, boolean])]; const sl = slots[n - 4]; if (sl) { if (sl[1]) ctl.equip(sl[0] as WeaponId); else ctl.use(sl[0] as ItemId); } }])),
     m: ctl.toggleMute, q: () => { const o = ['fists' as WeaponId, ...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0)]; ctl.equip(o[(o.indexOf(s.weapon) + 1) % o.length] as any); }, r: () => s.dead && ctl.restart(),
   };
   input.onKey = (k) => hotkeys[k]?.();
