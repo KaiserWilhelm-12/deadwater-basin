@@ -1,0 +1,1 @@
+Read `HANDOVER.md` before changing anything, and follow the `session-handover` skill: never overwrite or regenerate hand-tuned data, maps or art without checking it first, and record new decisions and bugs there before you finish.
