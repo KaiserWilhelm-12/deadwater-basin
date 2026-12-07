@@ -1,5 +1,5 @@
 export const MAP_SIZE = 64;
-export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5 }
+export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6 }
 export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
@@ -99,7 +99,7 @@ export const tileAt = (m: GameMap, x: number, y: number): Tile =>
 
 export const isBlocked = (m: GameMap, x: number, y: number): boolean => {
   const t = tileAt(m, x, y);
-  return t === Tile.Wall || t === Tile.Water || t === Tile.Obstacle;
+  return t === Tile.Wall || t === Tile.Water || t === Tile.Obstacle || t === Tile.Window;
 };
 
 /** Move a circle (radius r, tiles) with per-axis sliding. Returns the new position. */

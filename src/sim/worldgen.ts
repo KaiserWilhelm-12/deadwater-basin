@@ -292,6 +292,8 @@ export class RegionWorld implements ChunkSource {
             if (px && lx % px === 0 && lx > 0 && ly % 12 !== 5 && ly % 12 !== 6) t = Tile.Wall;
             if (py && ly % py === 0 && ly > 0 && lx % 16 !== 8 && lx % 16 !== 9) t = Tile.Wall;
           }
+          if (t === Tile.Wall && lx > 0 && ly > 0 && lx < b.w - 1 && ly < b.h - 1) { /* interior partition: stays a wall */ }
+          else if (t === Tile.Wall && ((lx === 0 || lx === b.w - 1) ? ly > 1 && ly < b.h - 2 : lx > 1 && lx < b.w - 2) && hash(x * 7 + 3, y * 13 + 5) % 100 < 28 && Math.abs(x - b.door!.x) + Math.abs(y - b.door!.y) > 2) t = Tile.Window;
           if (x === b.door!.x && y === b.door!.y) t = Tile.Floor;
           c.tiles[i] = t; c.bidx[i] = bi; c.biome[i] = 0; c.dash[i] = 0;
         }

@@ -53,3 +53,14 @@ describe('doors', () => {
     expect(map.tiles[d.ty * map.size + d.tx]).toBe(Tile.Floor);
   });
 });
+
+describe('windows', () => {
+  it('is solid until smashed, then passable', async () => {
+    const { isBlocked, setTile } = await import('../src/sim/map');
+    const { Tile } = await import('../src/sim/map');
+    const m = generateMap(); setTile(m, 20, 20, Tile.Window);
+    expect(isBlocked(m, 20.5, 20.5)).toBe(true);
+    setTile(m, 20, 20, Tile.Floor);
+    expect(isBlocked(m, 20.5, 20.5)).toBe(false);
+  });
+});

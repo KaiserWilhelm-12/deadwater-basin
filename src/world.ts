@@ -105,7 +105,8 @@ export class ChunkWorld {
           const a = worldToScreen(tx, ty + 0.5), b = worldToScreen(tx + 1, ty + 0.5);
           ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x000000, alpha: 0.18, width: 1 });
         }
-        if (t === Tile.Wall) {
+        if (t === Tile.Wall || t === Tile.Window) {
+          const isWin = t === Tile.Window;
           const b = buildingAtTile(map, tx, ty) ?? null, bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
           let w = walls.get(d);
           if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); }
@@ -124,7 +125,7 @@ export class ChunkWorld {
             const door = b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4;
             for (const [face, ex, ey] of [['L', 0, 1], ['R', 1, 0]] as const) {
               if (door || buildingAtTile(map, tx + ex, ty + ey) === b) continue;
-              if (hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.45) continue;
+              if (!isWin && hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62) continue; // real windows always show a pane; the rest is sparse decoration
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
               w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35, 0.72)).fill(lit ? PAL.windowLit : PAL.window);
               const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53);

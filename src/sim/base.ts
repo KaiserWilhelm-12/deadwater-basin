@@ -1,5 +1,5 @@
 import { ItemId, TUNING } from './items';
-import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile } from './map';
+import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -89,6 +89,11 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     else { s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); }
     return true;
   }
+  const win = windowNear(s, m);
+  if (win && !doorNear(s, m)) {
+    setTile(m, win.x, win.y, Tile.Floor); s.noises.push({ x: win.x + 0.5, y: win.y + 0.5, r: TUNING.windowNoise, t: 1 });
+    ev.push(msg('Window smashed (loud). You can climb through')); return true;
+  }
   const d = doorNear(s, m);
   if (d) {
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9;
@@ -97,6 +102,16 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     setTile(m, d.tx, d.ty, Tile.Obstacle); ev.push(msg('Door closed')); return true;
   }
   return false;
+}
+
+/** An intact window tile within reach. */
+function windowNear(s: GameState, m: GameMap) {
+  const p = s.player;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
+    if (tileAt(m, x, y) === Tile.Window && Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) <= 1.5) return { x, y };
+  }
+  return null;
 }
 
 /** An open doorway within reach of the player. */
@@ -119,6 +134,7 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) return bar.door ? 'OPEN' : 'REMOVE';
   if (m && doorNear(s, m)) return 'CLOSE';
+  if (m && windowNear(s, m)) return 'SMASH';
   return null;
 }
 
