@@ -3,7 +3,7 @@ import { EntityLayer } from './entities';
 import { Input } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
-import { buildingAtTile, GameMap, generateMap, insideBuilding } from './sim/map';
+import { buildingAtTile, GameMap, generateMap, insideBuilding, tileAt, Tile } from './sim/map';
 import type { RegionData } from './sim/region';
 import { RegionWorld } from './sim/worldgen';
 import { FRONT_RANGE_SEED } from './sim/regionSeed';
@@ -134,7 +134,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let cam = worldToScreen(s.player.x, s.player.y);
   { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
   let lookX = 0, lookY = 0, carZ = 1;
-  let slowN = 0, dyn = 1, wasCreating = false;
+  let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
@@ -172,6 +172,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       if (e.t === 'swing') { sfx.swing(); pAnim.trigger('swing'); }
       else if (e.t === 'hit') sfx.hit();
       else if (e.t === 'kill') sfx.kill();
+      else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
       else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
       if (e.t === 'loot') {
         sfx.loot();
@@ -212,8 +213,14 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if (!s.dead && moved > 0 && moved < 1) { // ignore teleports (restart/load)
       stride += moved;
       const mag = Math.min(1, Math.hypot(input.direction().x, input.direction().y));
-      if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; sfx.footstep(playerNoise(mag)); }
+      if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; const tl = tileAt(map, p.x, p.y); sfx.footstep(playerNoise(mag), tl === Tile.Floor ? 'wood' : tl === Tile.Road ? 'concrete' : 'grass'); }
     }
+    // vehicle, campfire and barricade sounds: all driven from state, so they also work after a load
+    if ((p.driving > 0) !== wasDriving) { wasDriving = p.driving > 0; sfx.carDoor(); }
+    if (wasDriving) { const car = s.cars.find((c) => c.id === p.driving); sfx.setEngine(!!car, car ? Math.min(1, Math.abs(car.speed) / 12) : 0); } else if (engineOn) sfx.setEngine(false);
+    engineOn = wasDriving;
+    if ((fireT -= frameDt) <= 0) { fireT = 0.3; let fd = Infinity; for (const f of s.fires) if (f.lit) fd = Math.min(fd, Math.hypot(f.x - p.x, f.y - p.y)); sfx.setCampfire(fd); }
+    if ((bashT -= frameDt) <= 0) { let hp = 0, near = false; for (const b of s.barricades) { hp += b.hp; if (Math.hypot(b.x - p.x, b.y - p.y) < 14) near = true; } if (near && s.barricades.length === lastBarN && hp < lastBarHp - 0.01) { sfx.doorBash(); bashT = 0.6; } lastBarHp = hp; lastBarN = s.barricades.length; }
     groanT -= frameDt;
     if (groanT <= 0 && !s.dead) { // distant idle groans so the street feels inhabited
       groanT = 5 + Math.random() * 6;
