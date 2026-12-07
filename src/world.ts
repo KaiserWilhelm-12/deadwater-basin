@@ -39,6 +39,9 @@ export class ChunkWorld {
   /** Live roofs of the loaded chunks (the array is mutated in place). */
   readonly roofs: Roof[] = [];
   private chunks = new Map<number, Chunk>();
+  /** South and east wall graphics per building (they can sit in a neighbouring chunk), so they can ghost out with the roof. */
+  private nearMap = new Map<string, Set<Graphics>>();
+  nearOf(b: Building): Set<Graphics> | undefined { return this.nearMap.get(`${b.x},${b.y}`); }
   private cpr: number;
   /** Called after a chunk is built or dropped, so lights and ripples follow it. */
   onLoad: (key: number, c: { lamps: { x: number; y: number }[]; windows: Window[]; puddles: Prop[] }) => void = () => {};
@@ -67,7 +70,7 @@ export class ChunkWorld {
 
   private drop(k: number, c: Chunk) {
     this.chunks.delete(k);
-    c.ground.destroy(); for (const w of c.walls) w.destroy(); for (const p of c.props) p.destroy();
+    c.ground.destroy(); for (const st of this.nearMap.values()) for (const w of c.walls) st.delete(w); for (const w of c.walls) w.destroy(); for (const p of c.props) p.destroy();
     for (const r of c.roofs) { r.g.destroy(); const i = this.roofs.indexOf(r); if (i >= 0) this.roofs.splice(i, 1); }
     this.onUnload(k);
   }
@@ -75,7 +78,7 @@ export class ChunkWorld {
   private build(cx: number, cy: number) {
     const map = this.map, tex = this.tex, { size } = map, key = cy * this.cpr + cx;
     const at = (x: number, y: number) => tileAt(map, x, y);
-    const ground = new Graphics(), walls = new Map<number, Graphics>(), windows: Window[] = [];
+    const ground = new Graphics(), walls = new Map<number, Graphics>(), windows: Window[] = [], nearWalls = new Map<string, { g: Graphics; b: Building }>();
     const tx0 = cx * CHUNK, ty0 = cy * CHUNK, tx1 = Math.min(size, tx0 + CHUNK), ty1 = Math.min(size, ty0 + CHUNK);
     for (let ty = ty0; ty < ty1; ty++)
       for (let tx = tx0; tx < tx1; tx++) {
@@ -86,7 +89,12 @@ export class ChunkWorld {
         let col: number;
         if (isRoad) col = shade(PAL.road, j);
         else if (t === Tile.Water) col = shade(PAL.water, j);
-        else if (t === Tile.Floor) col = shade(PAL.floor, j);
+        else if (t === Tile.Floor) {
+          const fb = buildingAtTile(map, tx, ty), fk = fb ? (fb.id ?? fb.x * 31 + fb.y) : 0;
+          if (fb && fb.kind === 'house') col = shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
+          else if (fb) col = shade([0x8a8c84, 0x7b8085, 0x75786f][fk % 3], ((tx + ty) & 1) ? 1.1 : 0.92);
+          else col = shade(PAL.floor, j);
+        }
         else if (nearRoad && bio !== 2) col = shade(PAL.verge, j);
         else col = shade(hash2(tx + 7, ty) > 0.5 ? GRASS_BIOME[bio] : GRASS_ALT[bio], j);
         diamond(ground, s.x, s.y).fill(col);
@@ -109,8 +117,10 @@ export class ChunkWorld {
         if (t === Tile.Wall || t === Tile.Window) {
           const isWin = t === Tile.Window;
           const b = buildingAtTile(map, tx, ty) ?? null, bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
-          let w = walls.get(d);
-          if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); }
+          const isNear = !!b && ty > b.y && tx > b.x; // every wall but the north and west edges ghosts out when you are inside (they hide the room from the camera)
+          let w: Graphics | undefined;
+          if (isNear) { const nk = `${bi}:${d}`; let e = nearWalls.get(nk); if (!e) { e = { g: new Graphics(), b: b! }; e.g.zIndex = d + 1; nearWalls.set(nk, e); } w = e.g; }
+          else { w = walls.get(d); if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); } }
           const x = s.x, y = s.y - WALL_H;
           const cedar = b ? wallColor(b) : PAL.basalt;
           const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
@@ -162,10 +172,11 @@ export class ChunkWorld {
     });
     this.ground.addChild(ground);
     for (const w of walls.values()) this.objects.addChild(w);
+    for (const e of nearWalls.values()) { this.objects.addChild(e.g); const nk = `${e.b.x},${e.b.y}`; let st = this.nearMap.get(nk); if (!st) this.nearMap.set(nk, st = new Set()); st.add(e.g); }
     const pg = buildProps(props);
     for (const g of pg) this.objects.addChild(g);
     this.roofs.push(...roofs);
-    this.chunks.set(key, { cx, cy, ground, walls: [...walls.values()], roofs, props: pg, lamps, windows, puddles });
+    this.chunks.set(key, { cx, cy, ground, walls: [...walls.values(), ...[...nearWalls.values()].map((e) => e.g)], roofs, props: pg, lamps, windows, puddles });
     this.onLoad(key, { lamps, windows, puddles });
   }
 }

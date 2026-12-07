@@ -1,4 +1,5 @@
 import { Building, ChunkSource, GameMap, Place, Prop, PropKind, Tile, vnoise } from './map';
+import { furnishing } from './furniture';
 import type { LL, RegionData, RoadClass } from './region';
 import { POI_SIZE } from './region';
 
@@ -322,6 +323,12 @@ export class RegionWorld implements ChunkSource {
       if (sx >= 0 && sx < CH && sy >= 0 && sy < CH && c.tiles[sy * CH + sx] === Tile.Obstacle) c.tiles[sy * CH + sx] = Tile.Grass;
     });
     for (const b of c.buildings) if (b.kind === 'house') this.yard(c, b, x0, y0);
+    for (const b of c.buildings) for (const f of furnishing(b)) {
+      if (f.x < x0 || f.x >= x0 + CH || f.y < y0 || f.y >= y0 + CH) continue;
+      const i = (f.y - y0) * CH + (f.x - x0); if (c.tiles[i] !== Tile.Floor) continue;
+      if (!f.rug) c.tiles[i] = Tile.Obstacle;
+      c.props.push({ kind: f.rug ? 'rug' : 'furn', x: f.x + 0.5, y: f.y + 0.5, r: f.r, v: f.type });
+    }
     // parked cars: 5 x 2 tiles on a street edge, from a 24 x 20 slot lattice
     for (let sy = Math.floor((y0 - 4) / 20); sy <= Math.floor((y0 + CH) / 20); sy++) for (let sx = Math.floor((x0 - 6) / 24); sx <= Math.floor((x0 + CH) / 24); sx++) {
       if (hash(sx, sy, 100) > 0.07) continue;
@@ -348,7 +355,7 @@ export class RegionWorld implements ChunkSource {
       } else if (c.tiles[i] === Tile.Road && hash(x, y, 11) < 0.0015) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'tree' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

@@ -58,6 +58,16 @@ export function buildProps(props: Prop[]): Graphics[] {
       for (let k = 0; k < 4; k++) g.circle(-8 + k * 5.5, -12 - p.v * 2 + (k % 2) * 2, 3.2).fill({ color: shade(col, 1.25), alpha: 0.5 });
     } else if (p.kind === 'mailbox') {
       g.rect(-1, -14, 2, 14).fill(0x4a3a2c); g.roundRect(-5, -21, 10, 7, 2).fill(0x5a6670); g.rect(3, -24, 2, 4).fill(0xb8483a);
+    } else if (p.kind === 'rug') {
+      const cols = [0x6a3a34, 0x3f5a60, 0x6b5a3a, 0x4a4a62];
+      const a = worldToScreen(p.x - 1.4, p.y - 0.9), b2 = worldToScreen(p.x + 1.4, p.y - 0.9), c2 = worldToScreen(p.x + 1.4, p.y + 0.9), d2 = worldToScreen(p.x - 1.4, p.y + 0.9);
+      const o = (q: { x: number; y: number }) => [q.x - s.x, q.y - s.y];
+      g.poly([a, b2, c2, d2].flatMap(o)).fill({ color: cols[(p.x | 0) % 4], alpha: 0.9 });
+      const k = 0.75; const a2 = worldToScreen(p.x - 1.4 * k, p.y - 0.9 * k), b3 = worldToScreen(p.x + 1.4 * k, p.y - 0.9 * k), c3 = worldToScreen(p.x + 1.4 * k, p.y + 0.9 * k), d3 = worldToScreen(p.x - 1.4 * k, p.y + 0.9 * k);
+      g.poly([a2, b3, c3, d3].flatMap(o)).stroke({ color: 0xd8c9a0, alpha: 0.4, width: 1 });
+      g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.5; out.push(g); continue;
+    } else if (p.kind === 'furn') {
+      drawFurn(g, p.v, p.r);
     } else if (p.kind === 'rock') {
       g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
       g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);
@@ -68,4 +78,28 @@ export function buildProps(props: Prop[]): Graphics[] {
     out.push(g);
   }
   return out;
+}
+
+/** Furnishings, drawn as small iso boxes. r=0 stands against a north wall, r=1 against a west wall. */
+function drawFurn(g: Graphics, type: number, r: number) {
+  g.ellipse(0, 1, 15, 7).fill({ color: 0x000000, alpha: 0.22 });
+  const wood = 0x6b4a32, pale = 0xcfd0c6;
+  switch (type) {
+    case 0: box(g, 0.95, 0.95, 11, 0x5a4636); box(g, 0.9, 0.9, 4, 0x7a6a8a); g.rect(-9, -22, 18, 6).fill(0xe0dccf); break; // bed
+    case 1: box(g, 0.9, 0.9, 50, 0x5a4333); g.rect(-1, -36, 2, 16).fill(0x2a1f18); break; // wardrobe
+    case 2: box(g, 0.95, 0.95, 16, 0x56504a); box(g, 0.95, 0.35, 30, 0x4a443f); break; // sofa
+    case 3: box(g, 0.9, 0.8, 14, wood); g.roundRect(-9, -30, 18, 12, 1).fill(0x15191b); g.rect(-7, -28, 14, 8).fill(0x2c4046); break; // tv
+    case 4: box(g, 0.9, 0.5, 52, 0x5a4230); for (let i = 0; i < 4; i++) for (let j = 0; j < 5; j++) g.rect(-8 + j * 3.4, -46 + i * 11, 2.6, 8).fill([0x8a3a30, 0x2f5a66, 0xb8a050, 0x4a5a3a][(i + j * 3) % 4]); break; // books
+    case 5: box(g, 0.9, 0.9, 46, pale); g.rect(-8, -34, 16, 1.5).fill(0x808080); g.rect(5, -42, 1.5, 6).fill(0x707070); break; // fridge
+    case 6: box(g, 0.95, 0.95, 22, 0x3a3e42); for (const [x, y] of [[-6, -23], [5, -23], [-6, -27], [5, -27]]) g.circle(x, y, 2).fill(0x14181a); break; // stove
+    case 7: box(g, 0.95, 0.95, 22, 0x7a6a56); box(g, 0.99, 0.99, 3, 0xa89c88); break; // counter
+    case 8: box(g, 1.2, 1.2, 16, wood); for (const [x, y] of [[-14, 0], [14, 0]]) g.rect(x - 3, y - 14, 6, 9).fill(0x4a3a2c); break; // table
+    case 9: box(g, 0.9, 0.5, 40, 0x585f5a); for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) g.rect(-8 + j * 4.2, -34 + i * 11, 3, 6).fill([0x9a4a3a, 0x4a7a5a, 0xc0a24a, 0x4a6a8a, 0x8a8a7a][(i * 4 + j) % 5]); break; // goods
+    case 10: box(g, 0.8, 0.8, 52, 0x4a5a66); g.rect(-6, -40, 12, 1.5).fill(0x1c2428); g.rect(-6, -30, 12, 1.5).fill(0x1c2428); break; // locker
+    case 11: g.rect(-5, -14, 10, 10).fill(0x6a4a38); g.circle(0, -26, 9).fill(0x3d6a40); g.circle(-6, -20, 6).fill(0x2f5a36); break; // plant
+    case 12: box(g, 0.85, 0.85, 22, 0x8a6c44); g.rect(-9, -12, 18, 1.5).fill(0x4a3a24); break; // crate
+    case 13: box(g, 0.95, 0.8, 18, 0x73624a); g.rect(-8, -32, 14, 10).fill(0x20282b); break; // desk with monitor
+    default: box(g, 0.8, 0.8, 20, wood);
+  }
+  void r;
 }

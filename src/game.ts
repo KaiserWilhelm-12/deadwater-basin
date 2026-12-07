@@ -222,6 +222,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     for (const r of roofs) { // roofs fade out while the player is inside
       const target = insideBuilding(r.b, p.x, p.y) ? 0 : 1;
       r.g.alpha += (target - r.g.alpha) * (1 - Math.exp(-10 * frameDt));
+      const nr = cw.nearOf(r.b); if (nr) { const na = 1 - (1 - r.g.alpha) * 0.85; for (const n of nr) n.alpha = na; } // near walls ghost out with the roof
     }
     let near: number | null = null, nd = 1.4;
     for (const c of s.containers) { const d = Math.hypot(c.x - p.x, c.y - p.y); if (!c.looted && d <= nd) { near = c.id; nd = d; } }
