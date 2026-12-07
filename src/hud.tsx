@@ -1,7 +1,7 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
 import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
-import { ITEM_NAMES, ItemId, RECIPES, TUNING } from './sim/items';
+import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId } from './sim/items';
 
 const mono: CSSProperties = { font: '12px monospace', color: '#cfd8d3' };
 const btn: CSSProperties = {
@@ -84,14 +84,70 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
   );
 }
 
+const CATS: [string, string[]][] = [['Weapons', ['weapon', 'ammo']], ['Food and drink', ['food', 'drink']], ['Medical', ['medical']], ['Materials and tools', ['material', 'tool']], ['Placeable', ['placeable', 'seed']]];
+const small: CSSProperties = { ...btn, padding: '3px 9px', fontSize: 12, borderRadius: 6 };
+
+function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller; tab: 'items' | 'body' | 'skills'; setTab: (t: 'items' | 'body' | 'skills' | null) => void }) {
+  const ids = Object.keys(hud.inv).filter((k) => (hud.inv[k as ItemId] ?? 0) > 0) as ItemId[];
+  const over = hud.kg > hud.cap;
+  return (
+    <div style={{ position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: 'min(640px, 92vw)', maxHeight: '76vh', overflowY: 'auto', background: 'rgba(14,21,19,0.95)', border: '2px solid #6c8a7a', borderRadius: 12, padding: 12, pointerEvents: 'auto' }}>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 8, alignItems: 'center' }}>
+        {(['items', 'body', 'skills'] as const).map((t) => <button key={t} style={{ ...small, borderColor: tab === t ? '#e6c24a' : '#6c8a7a' }} onClick={() => setTab(t)}>{t === 'items' ? 'Items' : t === 'body' ? 'Body' : 'Skills'}</button>)}
+        <span style={{ marginLeft: 'auto', color: over ? '#e0803a' : undefined }}>{hud.kg.toFixed(1)} / {hud.cap.toFixed(0)} kg{over ? ' (slowed)' : ''}</span>
+        <button style={small} onClick={() => setTab(null)}>Close</button>
+      </div>
+      {tab === 'items' && (<div>
+        {hud.container && (
+          <div style={{ border: '1px solid #e6c24a', borderRadius: 8, padding: 8, marginBottom: 10 }}>
+            <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Nearby container</div>
+            {(Object.entries(hud.container.items) as [ItemId, number][]).map(([id, n]) => (
+              <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}><span style={{ flex: 1 }}>{ITEM_NAMES[id]} x{n} <span style={{ opacity: 0.6 }}>({(ITEMS[id].w * n).toFixed(1)} kg)</span></span><button style={small} onClick={() => ctl().take(hud.container!.id, id)}>Take</button></div>
+            ))}
+          </div>)}
+        {!ids.length && <div style={{ opacity: 0.7 }}>Your pack is empty.</div>}
+        {CATS.map(([title, cats]) => {
+          const rows = ids.filter((id) => cats.includes(ITEMS[id].cat)); if (!rows.length) return null;
+          return (<div key={title} style={{ marginBottom: 8 }}>
+            <div style={{ opacity: 0.7, fontSize: 12, marginBottom: 2 }}>{title}</div>
+            {rows.map((id) => {
+              const d = ITEMS[id], c = hud.cond[id];
+              return (<div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+                <span style={{ flex: 1 }}>{d.name} x{hud.inv[id]} <span style={{ opacity: 0.6 }}>({(d.w * (hud.inv[id] ?? 0)).toFixed(1)} kg{c !== undefined ? `, ${Math.round(c * 100)}% condition` : ''})</span></span>
+                {d.cat === 'weapon' && <button style={{ ...small, borderColor: hud.weapon === id ? '#e6c24a' : '#6c8a7a' }} onClick={() => ctl().equip(id as WeaponId)}>{hud.weapon === id ? 'Equipped' : 'Equip'}</button>}
+                {(d.cat === 'food' || d.cat === 'drink' || d.cat === 'medical') && <button style={small} onClick={() => ctl().use(id)}>{d.cat === 'medical' ? 'Treat' : d.cat === 'drink' ? 'Drink' : 'Eat'}</button>}
+                {(id === 'kit' || id === 'genset' || id === 'fuel') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
+                <button style={small} onClick={() => ctl().drop(id)}>Drop</button>
+              </div>);
+            })}
+          </div>);
+        })}
+      </div>)}
+      {tab === 'body' && (<div>
+        <div style={{ marginBottom: 6 }}>Health {Math.round(hud.hp)} | Infection {hud.body.infection > 0 ? `${Math.round(hud.body.infection * 100)}%` : 'none'}{hud.body.numb ? ' | painkillers active' : ''}</div>
+        {!hud.body.wounds.length && <div style={{ opacity: 0.7 }}>No wounds.</div>}
+        {hud.body.wounds.map((w, i) => <div key={i} style={{ marginBottom: 2 }}>{w.part}: {w.kind}{w.bleeding ? ' (bleeding)' : ''}{w.dressed ? ' (dressed)' : ''}{w.splinted ? ' (splinted)' : ''}</div>)}
+        {hud.traits.length > 0 && <div style={{ marginTop: 8, opacity: 0.8 }}>Traits: {hud.traits.join(', ')}</div>}
+      </div>)}
+      {tab === 'skills' && (<div>
+        {hud.skills.map((k) => (<div key={k.id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+          <span style={{ width: 90 }}>{k.name}</span><span style={{ width: 24 }}>{k.lvl}</span>
+          <div style={{ flex: 1, height: 8, background: 'rgba(255,255,255,0.12)', borderRadius: 4 }}><div style={{ width: `${Math.min(100, k.frac * 100)}%`, height: '100%', background: '#8bc34a', borderRadius: 4 }} /></div>
+        </div>))}
+      </div>)}
+    </div>
+  );
+}
+
 export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
   const mins = Math.floor(hud.secs / 60);
   const [craftOpen, setCraftOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
+  const [packTab, setPackTab] = useState<null | 'items' | 'body' | 'skills'>(null);
   const mapInfo = useRef<MapInfo | null>(null);
   if (mapOpen) mapInfo.current ??= ctl().mapInfo();
   useEffect(() => { // C toggles the crafting panel on a keyboard
-    const on = (e: KeyboardEvent) => { if (e.repeat) return; const k = e.key.toLowerCase(); if (k === 'c') setCraftOpen((o) => !o); else if (k === 'n') setMapOpen((o) => !o); else if (k === 'escape') setMapOpen(false); };
+    const on = (e: KeyboardEvent) => { if (e.repeat) return; const k = e.key.toLowerCase(); if (k === 'c') setCraftOpen((o) => !o); else if (k === 'n') setMapOpen((o) => !o); else if (k === 'i') setPackTab((t) => (t ? null : 'items')); else if (k === 'tab') { e.preventDefault(); setPackTab((t) => (t ? null : 'items')); } else if (k === 'escape') { setMapOpen(false); setPackTab(null); } };
     window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on);
   }, []);
   const night = (hud.secs % TUNING.dayLength) / TUNING.dayLength > 0.65;
@@ -124,6 +180,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         {!!hud.inv.ammo && <div>Ammo x{hud.inv.ammo}</div>}
       </div>
       <div style={{ position: 'absolute', right: `max(24px, env(safe-area-inset-right))`, bottom: `max(28px, env(safe-area-inset-bottom))`, display: 'flex', gap: 16, alignItems: 'flex-end', pointerEvents: 'auto' }}>
+        <button style={{ ...btn, width: 64, height: 64, borderColor: packTab ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setPackTab((t) => (t ? null : 'items'))}>PACK (I)</button>
         <button style={{ ...btn, width: 64, height: 64, borderColor: craftOpen ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setCraftOpen((o) => !o)}>CRAFT (C)</button>
         <button style={{ ...btn, width: 64, height: 64, borderColor: hud.sneak ? '#e6c24a' : '#6c8a7a', background: hud.sneak ? 'rgba(80,70,20,0.85)' : btn.background }} onPointerDown={() => ctl().toggleSneak()}>{hud.sneak ? 'SNEAK ON' : 'SNEAK'}</button>
         <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot || hud.ctx ? '#e6c24a' : '#6c8a7a' }}
@@ -148,6 +205,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
       {!touchOnly && <div style={{ position: 'absolute', left: SAFE.left, bottom: 8, opacity: 0.7 }}>
         WASD/arrows walk | Shift sprint | X sneak | M mute | Space or click attack | E loot | 1-3 use | Q weapon | C craft | N map | wheel zoom
       </div>}
+      {packTab && <PackPanel hud={hud} ctl={ctl} tab={packTab} setTab={setPackTab} />}
       {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}
       {hud.dead && (
         <div style={{ position: 'absolute', inset: 0, background: 'rgba(30,0,0,0.75)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, pointerEvents: 'auto', animation: 'deadfade 0.8s ease 1.2s both' }}>

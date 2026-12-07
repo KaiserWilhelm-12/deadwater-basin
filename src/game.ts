@@ -9,7 +9,9 @@ import { RegionWorld } from './sim/worldgen';
 import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { createState, deserialize, GameState, repairPositions, serialize } from './sim/state';
-import { darkness, dayNumber, equip, step, useItem } from './sim/step';
+import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
+import { isBleeding, PART_NAMES, WOUND_DEF } from './sim/body';
+import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
@@ -31,6 +33,9 @@ export interface Hud {
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
   place: string; attribution: string;
+  body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
+  skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
+  container: { id: number; items: Partial<Record<ItemId, number>> } | null;
 }
 export interface MapInfo {
   img: HTMLCanvasElement; size: number; places: { kind: string; name: string; x: number; y: number }[];
@@ -38,6 +43,7 @@ export interface MapInfo {
 }
 export interface Controller {
   toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+  take(cid: number, id: ItemId): void; drop(id: ItemId): void;
 }
 
 /** The nearest named place within reach, for the location readout. */
@@ -125,6 +131,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     toggleMute: () => sfx.setMuted(!sfx.muted),
     use: (id) => { for (const e of useItem(s, id, map)) if (e.t === 'msg') toast(e.text); },
     equip: (w) => equip(s, w),
+    take: (cid, id) => { takeFrom(s, cid, id); },
+    drop: (id) => { dropItem(s, id); },
     craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
     cycleQuality: () => { const k = Object.keys(PRESETS); localStorage.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
@@ -252,6 +260,9 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       onHud({
         hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '',
+        body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
+        skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
+        container: (() => { const c = containerNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
     }
     perf.js.push(performance.now() - tf0); if (perf.js.length > 4000) { perf.js.splice(0, 2000); perf.sim.splice(0, 4000); }

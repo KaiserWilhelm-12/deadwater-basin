@@ -46,6 +46,31 @@ export function equip(s: GameState, w: WeaponId): void {
   if (w === 'fists' || have(s, w) > 0) s.weapon = w;
 }
 
+/** The unlooted container within reach, if any. */
+export function containerNear(s: GameState): GameState['containers'][number] | null {
+  let best = null as GameState['containers'][number] | null, bd = 1.4;
+  for (const c of s.containers) { const d = Math.hypot(c.x - s.player.x, c.y - s.player.y); if (!c.looted && d <= bd) { best = c; bd = d; } }
+  return best;
+}
+/** Move some of one item from a container into the pack; an emptied container counts as looted. */
+export function takeFrom(s: GameState, cid: number, id: ItemId, n = Infinity): number {
+  const c = s.containers.find((k) => k.id === cid);
+  if (!c || c.looted) return 0;
+  const got = Math.min(n, c.items[id] ?? 0);
+  if (got <= 0) return 0;
+  addItem(s, id, got);
+  const left = (c.items[id] ?? 0) - got;
+  if (left > 0) c.items[id] = left; else delete c.items[id];
+  if (Object.keys(c.items).length === 0) { c.looted = true; (s.looted ??= {})[c.id] = 1; }
+  return got;
+}
+/** Drop items from the pack back into the nearest container-less ground: modelled as discarding. */
+export function dropItem(s: GameState, id: ItemId, n = 1): void {
+  const k = Math.min(n, have(s, id)); if (k <= 0) return;
+  s.inv[id] = have(s, id) - k;
+  if (s.weapon === id && have(s, id) <= 0) s.weapon = 'fists';
+}
+
 /** Add skill experience and announce a level-up. */
 export function xp(s: GameState, skill: Skill, amount: number, ev: GameEvent[]) {
   const mult = skill === 'farming' || skill === 'foraging' ? (hasTrait(s.player, 'green') ? 1.3 : 1) : 1;
