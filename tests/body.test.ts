@@ -93,3 +93,20 @@ describe('homestead', () => {
     expect(craft(s, 'grilled')).toEqual([{ t: 'msg', text: 'Cannot make that: needs a lit fire' }]);
   });
 });
+
+import { airTemp, skyAt, tickWeather } from '../src/sim/weather';
+describe('weather', () => {
+  it('is deterministic, winter is colder than summer, and cold outdoors drains warmth but a fire restores it', () => {
+    const a = fresh(), b = fresh();
+    for (const t of [0, 5000, 90000]) { a.time = t; b.time = t; expect(skyAt(a)).toBe(skyAt(b)); }
+    a.time = 8 * 2880 * 7 / 7 * 3 + 100; // winter, day 21+
+    const winter = airTemp(a); a.time = 2880 * 7 + 100; const summer = airTemp(a);
+    expect(winter).toBeLessThan(summer);
+    a.time = 2880 * 21 + 100; a.player.warmth = 100;
+    for (let i = 0; i < 300; i++) tickWeather(a, map, 1, []);
+    expect(a.player.warmth!).toBeLessThan(100);
+    a.fires.push({ id: 5, x: a.player.x + 1, y: a.player.y, fuel: 500, lit: true });
+    const cold = a.player.warmth!; for (let i = 0; i < 60; i++) tickWeather(a, map, 1, []);
+    expect(a.player.warmth!).toBeGreaterThan(cold);
+  });
+});

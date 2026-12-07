@@ -31,6 +31,9 @@ export class Atmosphere {
   private streaks: { x: number; y: number; l: number; v: number }[] = [];
   private fogPuffs: { s: Sprite; vx: number }[] = [];
   private t = 0;
+  private pk = 0; private snow = false; private want = 0;
+  /** Weather from the sim: 0..1 intensity and whether it is snow. Eased in `update` so changes fade rather than pop. */
+  setWeather(k: number, snow: boolean) { this.want = k; this.snow = snow; }
 
   constructor(private app: Application, world: Container, quality: string, rainOn: boolean) {
     world.addChildAt(this.ripples, 1); // above ground, below objects
@@ -87,12 +90,16 @@ export class Atmosphere {
     this.vignette.width = W; this.vignette.height = H;
     for (const f of this.fogPuffs) { f.s.x += f.vx * dt; if (f.s.x > W + 400) f.s.x = -400; f.s.y = Math.min(f.s.y, H + 200); }
     this.rain.clear();
-    for (const r of this.streaks) {
-      r.y += r.v * dt; r.x -= r.v * 0.18 * dt;
+    this.pk += (this.want - this.pk) * Math.min(1, dt * 0.4);
+    const shown = Math.floor(this.streaks.length * this.pk), fall = this.snow ? 0.22 : 1;
+    for (let i = 0; i < this.streaks.length; i++) {
+      const r = this.streaks[i];
+      r.y += r.v * dt * fall; r.x -= r.v * 0.18 * dt * fall;
+      if (i >= shown) { if (r.y > H) { r.y = -20; r.x = Math.random() * (W + 300); } continue; }
       if (r.y > H) { r.y = -20; r.x = Math.random() * (W + 300); } else if (r.x < -20) r.x = W + 20;
-      this.rain.moveTo(r.x, r.y).lineTo(r.x - r.l * 0.18, r.y + r.l);
+      if (this.snow) this.rain.circle(r.x, r.y, 1.6); else this.rain.moveTo(r.x, r.y).lineTo(r.x - r.l * 0.18, r.y + r.l);
     }
-    if (this.streaks.length) this.rain.stroke({ color: 0xaebdc4, alpha: 0.28, width: 1 });
+    if (shown > 0) { if (this.snow) this.rain.fill({ color: 0xf2f6f8, alpha: 0.75 }); else this.rain.stroke({ color: 0xaebdc4, alpha: 0.28, width: 1 }); }
     this.ripples.clear();
     for (const list of this.chunkPuddles.values()) for (const p of list) {
       if (Math.abs(p.x - px) > 14 || Math.abs(p.y - py) > 14) continue;

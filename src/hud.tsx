@@ -205,7 +205,8 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <Bar label="Stamina" v={hud.stamina * 100} color="#8bc34a" />
         <Bar label="Food" v={hud.hunger} color="#c79a3a" />
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
-        <div>Day {hud.day} {hud.season} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
+        {hud.warmth < 95 && <Bar label="Warmth" v={hud.warmth} color="#c77a3a" />}
+        <div>Day {hud.day} {hud.season} {hud.sky} {hud.temp}C {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
         {hud.place && <div style={{ color: '#f2e6b8' }}>{hud.place}</div>}
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>

@@ -5,6 +5,7 @@ import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
 import { interactBase, tickBase, useWorldItem } from './base';
 import { tickHome } from './homestead';
+import { coldMult, tickWeather } from './weather';
 import { rand } from './rng';
 import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
@@ -34,6 +35,7 @@ export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] {
     if (!note) return [{ t: 'msg', text: id === 'splint' ? 'Nothing needs a splint' : id === 'antibiotics' ? 'No infection to treat' : 'No pain to dull' }];
     msgs.push({ t: 'msg', text: note }); xp(s, 'firstaid', 5, msgs);
   } else if ('eat' in def && def.eat) {
+    if (id === 'soup' || id === 'stew' || id === 'grilled') p.warmth = Math.min(100, (p.warmth ?? 100) + 25); // a hot meal warms you
     const e = def.eat as { hunger?: number; thirst?: number; hp?: number };
     if (e.hunger) p.hunger = Math.min(100, p.hunger + e.hunger);
     if (e.thirst) p.thirst = Math.min(100, p.thirst + e.thirst);
@@ -161,14 +163,14 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.hurtT = Math.max(0, p.hurtT - dt);
 
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
-  tickHome(s, dt, ev);
+  tickHome(s, dt, ev); tickWeather(s, m, dt, ev);
   const driving = tickBase(s, m, input.mx, input.my, dt, ev);
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;
   if (Math.hypot(p.vx, p.vy) < 0.01 && !tx && !ty) { p.vx = 0; p.vy = 0; }
   const vm = Math.hypot(p.vx, p.vy), st = p.stamina ?? 1;
   if (!driving && vm > 0) {
-    const sp = (speedFor(vm > 0.8 && st <= 0.01 ? 0.75 : vm) / vm) * moveMult(p) * weightMult(s); // out of stamina: no sprinting; injuries and a heavy pack slow you
+    const sp = (speedFor(vm > 0.8 && st <= 0.01 ? 0.75 : vm) / vm) * moveMult(p) * weightMult(s) * coldMult(s); // out of stamina: no sprinting; injuries and a heavy pack slow you
     const n = moveWithCollision(m, p.x, p.y, p.vx * sp * dt, p.vy * sp * dt);
     p.x = n.x; p.y = n.y;
   }
