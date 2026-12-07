@@ -93,7 +93,7 @@ export class ChunkWorld {
         else if (t === Tile.Water) col = shade(PAL.water, j);
         else if (t === Tile.Floor) {
           const fb = buildingAtTile(map, tx, ty), fk = fb ? (fb.id ?? fb.x * 31 + fb.y) : 0;
-          if (fb && fb.kind === 'house') col = shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
+          if (fb && fb.kind === 'house') col = tx - fb.x > Math.round(fb.w * 0.55) ? shade([0x8a9094, 0x7f8c8a][fk % 2], ((tx + ty) & 1) ? 1.1 : 0.9) : shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
           else if (fb) col = shade([0x8a8c84, 0x7b8085, 0x75786f][fk % 3], ((tx + ty) & 1) ? 1.1 : 0.92);
           else col = shade(PAL.floor, j);
         }

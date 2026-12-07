@@ -1,4 +1,4 @@
-import { Application, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Application, Container, Graphics, RenderTexture, Sprite, Texture } from 'pixi.js';
 import { PAL } from './palette';
 import { worldToScreen } from './sim/iso';
 import type { Prop } from './sim/map';
@@ -31,6 +31,48 @@ export class Atmosphere {
   private streaks: { x: number; y: number; l: number; v: number }[] = [];
   private fogPuffs: { s: Sprite; vx: number }[] = [];
   private t = 0;
+  /** Night darkness: a quarter-resolution texture of near-black with soft holes erased where light is (torch, fires, lamps, windows). */
+  readonly darkSprite = new Sprite();
+  private darkRT: RenderTexture | null = null;
+  private darkC = new Container();
+  private darkBg = new Graphics();
+  private holes: Sprite[] = [];
+  private holeTex: Texture | null = null;
+  private torch = 1;
+  /** Render the darkness. extra: world-space lights (fires), radius in tiles. */
+  renderDark(dk: number, world: Container, px: number, py: number, extra: { x: number; y: number; r: number }[]) {
+    const W = this.app.screen.width, H = this.app.screen.height, Q = 0.25;
+    if (dk <= 0.02) { this.darkSprite.visible = false; return; }
+    this.darkSprite.visible = true;
+    const rw = Math.max(1, Math.ceil(W * Q)), rh = Math.max(1, Math.ceil(H * Q));
+    if (!this.darkRT || this.darkRT.width !== rw || this.darkRT.height !== rh) {
+      this.darkRT?.destroy(true); this.darkRT = RenderTexture.create({ width: rw, height: rh });
+      this.darkSprite.texture = this.darkRT; this.darkC.addChild(this.darkBg);
+      this.holeTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]);
+    }
+    this.darkSprite.width = W; this.darkSprite.height = H;
+    this.darkBg.clear().rect(0, 0, W, H).fill({ color: 0x03050c, alpha: Math.min(0.9, dk * 0.92) });
+    this.darkC.scale.set(Q);
+    let n = 0;
+    const hole = (sx: number, sy: number, wpx: number, hpx: number) => {
+      if (sx < -wpx || sx > W + wpx || sy < -hpx || sy > H + hpx) return;
+      let h = this.holes[n++];
+      if (!h) { h = new Sprite(this.holeTex!); h.anchor.set(0.5); h.blendMode = 'erase'; this.holes.push(h); this.darkC.addChild(h); }
+      h.visible = true; h.position.set(sx, sy); h.width = wpx; h.height = hpx;
+    };
+    const ws = world.scale.x, wx = world.position.x, wy = world.position.y;
+    const sp = worldToScreen(px, py);
+    const tr = 7.5 * 64 * ws; // your torch: about seven tiles of sight
+    hole(wx + sp.x * ws, wy + (sp.y - 20) * ws, tr * 2, tr);
+    for (const e of extra) { const s = worldToScreen(e.x, e.y), r = e.r * 64 * ws; hole(wx + s.x * ws, wy + s.y * ws, r * 2, r); }
+    if (this.gridOn) for (const list of this.chunkGlows.values()) for (const g of list) {
+      if (!g.visible) continue;
+      const big = g.scale.x > 1; // street lamp pool vs window or lamp head
+      hole(wx + g.x * ws, wy + g.y * ws, 128 * g.scale.x * ws * (big ? 1.5 : 2.2), 128 * g.scale.y * ws * (big ? 1.5 : 2.2));
+    }
+    for (; n < this.holes.length; n++) this.holes[n].visible = false;
+    this.app.renderer.render({ container: this.darkC, target: this.darkRT });
+  }
   private gridOn = true;
   /** Mains power: street lamps and lit windows go dark when it fails. */
   setGrid(on: boolean) { if (on === this.gridOn) return; this.gridOn = on; for (const l of this.chunkGlows.values()) for (const g of l) g.visible = on; }

@@ -75,6 +75,13 @@ export function buildProps(props: Prop[]): Graphics[] {
       g.poly([-2 * dir, -4, 12 * dir, -7 * fl, 15 * dir, -2, 2 * dir, 2]).fill(sh); // torso
       g.circle(17 * dir, -4 * fl, 3.3).fill(0xb48a6c); // head
       g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.4; out.push(g); continue;
+    } else if (p.kind === 'fence') {
+      const col = [0x756a58, 0x66584a, 0x7a6e5a][(p.x * 3 + p.y) % 3 | 0];
+      const a = worldToScreen(p.x, p.y - 0.5), b2 = worldToScreen(p.x, p.y + 0.5), ax = a.x - s.x, ay = a.y - s.y, bx = b2.x - s.x, by = b2.y - s.y;
+      g.poly([ax, ay - 2, bx, by - 2, bx, by - 24, ax, ay - 24]).fill(shade(col, 0.85));
+      for (let k = 1; k < 6; k++) { const u = k / 6; g.moveTo(ax + (bx - ax) * u, ay + (by - ay) * u - 2).lineTo(ax + (bx - ax) * u, ay + (by - ay) * u - 24).stroke({ color: 0x000000, alpha: 0.25, width: 1 }); }
+      g.poly([ax, ay - 24, bx, by - 24, bx, by - 27, ax, ay - 27]).fill(shade(col, 1.15));
+      g.rect(ax - 2, ay - 27, 4, 27).fill(shade(col, 0.7)); g.rect(bx - 2, by - 27, 4, 27).fill(shade(col, 0.7));
     } else if (p.kind === 'rock') {
       g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
       g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);
@@ -105,6 +112,9 @@ function drawFurn(g: Graphics, type: number, r: number) {
     case 10: box(g, 0.8, 0.8, 52, 0x4a5a66); g.rect(-6, -40, 12, 1.5).fill(0x1c2428); g.rect(-6, -30, 12, 1.5).fill(0x1c2428); break; // locker
     case 11: g.rect(-5, -14, 10, 10).fill(0x6a4a38); g.circle(0, -26, 9).fill(0x3d6a40); g.circle(-6, -20, 6).fill(0x2f5a36); break; // plant
     case 12: box(g, 0.85, 0.85, 22, 0x8a6c44); g.rect(-9, -12, 18, 1.5).fill(0x4a3a24); break; // crate
+    case 14: box(g, 0.6, 0.7, 16, 0xdad8cf); box(g, 0.7, 0.3, 30, 0xd0cec5); break; // toilet
+    case 15: box(g, 0.8, 0.6, 24, 0xcfd2cc); g.ellipse(0, -26, 8, 3.5).fill(0x8aa0a8); break; // sink
+    case 16: box(g, 0.95, 0.95, 18, 0xe0e0d8); g.ellipse(0, -19, 11, 5).fill(0x9cb4bc); break; // tub
     case 13: box(g, 0.95, 0.8, 18, 0x73624a); g.rect(-8, -32, 14, 10).fill(0x20282b); break; // desk with monitor
     default: box(g, 0.8, 0.8, 20, wood);
   }

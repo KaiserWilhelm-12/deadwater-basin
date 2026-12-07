@@ -210,6 +210,10 @@ export class RegionWorld implements ChunkSource {
       if (solid) c.tiles[i] = Tile.Obstacle;
       c.props.push({ kind, x: x + 0.5, y: y + 0.5, r: 0, v });
     };
+    if (hash(id, 4, 200) < 0.75) { // side fences, with a gap or two so nobody is walled in
+      const g1 = b.y + 2 + Math.floor(hash(id, 5, 200) * 6);
+      for (const fx of [b.x - 2, b.x + b.w + 1]) for (let fy = b.y - 1; fy <= y1 + 3; fy++) if (fy !== g1 && fy !== g1 + 1) put(fx, fy, 'fence', 1, true);
+    }
     const drive = k >= 3 && k <= 16 && hash(id, 1, 200) < 0.85;
     if (drive) for (let yy = y1; yy < y1 + k; yy++) for (let xx = dx - 1; xx <= dx + 1; xx++) put(xx, yy, 'drive');
     if (drive) { put(dx + 3, y1 + k - 1, 'mailbox'); if (hash(id, 2, 200) < 0.5) put(dx - 3, y1 + k - 1, 'mailbox'); }
@@ -357,7 +361,7 @@ export class RegionWorld implements ChunkSource {
       else if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 14) < 0.004) c.props.push({ kind: 'blood', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 15) * 4), v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

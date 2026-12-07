@@ -97,7 +97,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const ui = new Graphics();
   const atmos = new Atmosphere(app, world, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
   cw.onLoad = (k, c) => atmos.addChunk(k, c); cw.onUnload = (k) => atmos.removeChunk(k);
-  app.stage.addChild(world, atmos.fog, atmos.rain, night, atmos.lights, atmos.vignette, ui);
+  app.stage.addChild(world, atmos.fog, atmos.rain, atmos.darkSprite, night, atmos.lights, atmos.vignette, ui);
 
   const input = new Input(app.canvas);
   const sfx = new Sfx();
@@ -251,7 +251,9 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     night.clear();
     const dk = darkness(s);
     night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
-    if (dk > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x070d22, alpha: dk * 0.62 });
+    { const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, tw = ph > 0.5 && ph < 0.72 ? Math.sin((ph - 0.5) / 0.22 * Math.PI) : ph > 0.93 || ph < 0.04 ? Math.sin(((ph + (ph < 0.5 ? 1 : 0)) - 0.93) / 0.11 * Math.PI) : 0; // dusk and dawn: warm low sun
+      if (tw > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xc8782a, alpha: tw * 0.16 }); }
+    atmos.renderDark(dk, world, p.x, p.y, s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })));
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
