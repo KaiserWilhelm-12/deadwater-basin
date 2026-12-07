@@ -1,6 +1,9 @@
 import { Graphics, Sprite } from 'pixi.js';
 import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame } from './anim/sprites';
-import { shade } from './palette';
+import { shade, hash2 } from './palette';
+import { propSprite } from './anim/propsheet';
+import { FN } from './sim/furniture';
+import { OUT_NAMES, treeName } from './sim/dress';
 import { worldToScreen } from './sim/iso';
 import { Prop } from './sim/map';
 
@@ -21,6 +24,25 @@ export function buildProps(props: Prop[]): Graphics[] {
   for (const p of props) {
     const s = worldToScreen(p.x, p.y);
     const g = new Graphics();
+    { // Blender-rendered sprites where the sheet is loaded
+      let nm: string | null = null, flat = false;
+      if (p.kind === 'furn') nm = `${FN[p.v]}_${p.r === 1 ? 'B' : 'A'}`;
+      else if (p.kind === 'rug') { nm = 'rug_round_A'; flat = true; }
+      else if (p.kind === 'spr') nm = `${OUT_NAMES[p.v]}_${p.r === 1 ? 'B' : 'A'}`;
+      else if (p.kind === 'tree') nm = `${treeName(p.x, p.y)}_A`;
+      else if (p.kind === 'bin') nm = 'bin_A';
+      else if (p.kind === 'mailbox') nm = 'mailbox_A';
+      const sp = nm ? propSprite(nm) : null;
+      if (sp) {
+        const soft = !flat && p.kind !== 'tree';
+        if (soft) g.ellipse(0, 3, 22, 9).fill({ color: 0x000000, alpha: 0.18 });
+        else if (p.kind === 'tree') g.ellipse(0, 3, 26, 11).fill({ color: 0x000000, alpha: 0.22 });
+        if (p.kind === 'tree') sp.scale.set(0.85);
+        g.addChild(sp);
+        g.position.set(s.x, s.y); g.zIndex = flat ? Math.floor(p.x) + Math.floor(p.y) - 0.5 : p.x + p.y;
+        out.push(g); continue;
+      }
+    }
     if (p.kind === 'lamp') {
       g.ellipse(0, 0, 5, 2.5).fill({ color: 0x000000, alpha: 0.3 });
       g.rect(-2, -62, 4, 62).fill(0x20262b);
@@ -37,7 +59,7 @@ export function buildProps(props: Prop[]): Graphics[] {
     } else if (p.kind === 'car' && (() => { const flip = p.v & 1 ? -1 : 1; return carFrame(p.v + (p.x | 0), p.r ? 0 : flip, p.r ? flip : 0); })()) {
       const flip = p.v & 1 ? -1 : 1, cf = carFrame(p.v + (p.x | 0), p.r ? 0 : flip, p.r ? flip : 0)!;
       g.ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 });
-      const sp = new Sprite(cf.tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = CAR_TINTS[(p.v * 3 + (p.y | 0)) % CAR_TINTS.length]; g.addChild(sp);
+      const sp = new Sprite(cf.tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = hash2(p.x, p.y) < 0.3 ? 0x5a4a40 : CAR_TINTS[(p.v * 3 + (p.y | 0)) % CAR_TINTS.length]; g.addChild(sp); // some are rusted wrecks
     } else if (p.kind === 'car') {
       const col = CAR_COLS[p.v % CAR_COLS.length];
       const w = p.r ? 1.9 : 4.6, d = p.r ? 4.6 : 1.9;
@@ -76,12 +98,28 @@ export function buildProps(props: Prop[]): Graphics[] {
       g.circle(17 * dir, -4 * fl, 3.3).fill(0xb48a6c); // head
       g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.4; out.push(g); continue;
     } else if (p.kind === 'fence') {
-      const col = [0x756a58, 0x66584a, 0x7a6e5a][(p.x * 3 + p.y) % 3 | 0];
-      const a = worldToScreen(p.x, p.y - 0.5), b2 = worldToScreen(p.x, p.y + 0.5), ax = a.x - s.x, ay = a.y - s.y, bx = b2.x - s.x, by = b2.y - s.y;
-      g.poly([ax, ay - 2, bx, by - 2, bx, by - 24, ax, ay - 24]).fill(shade(col, 0.85));
-      for (let k = 1; k < 6; k++) { const u = k / 6; g.moveTo(ax + (bx - ax) * u, ay + (by - ay) * u - 2).lineTo(ax + (bx - ax) * u, ay + (by - ay) * u - 24).stroke({ color: 0x000000, alpha: 0.25, width: 1 }); }
-      g.poly([ax, ay - 24, bx, by - 24, bx, by - 27, ax, ay - 27]).fill(shade(col, 1.15));
+      const white = (p.v & 1) === 1, alongX = (p.v & 2) === 2, col = white ? 0xe4e0d4 : [0x756a58, 0x66584a, 0x7a6e5a][(p.x * 3 + p.y) % 3 | 0];
+      const a = alongX ? worldToScreen(p.x - 0.5, p.y) : worldToScreen(p.x, p.y - 0.5), b2 = alongX ? worldToScreen(p.x + 0.5, p.y) : worldToScreen(p.x, p.y + 0.5), ax = a.x - s.x, ay = a.y - s.y, bx = b2.x - s.x, by = b2.y - s.y;
+      const sh = alongX ? 1 : 0.8;
+      if (white) { // picket: separate slats with pointed tops and two rails
+        for (let k = 0; k < 6; k++) { const u = (k + 0.5) / 6, px = ax + (bx - ax) * u, py = ay + (by - ay) * u; g.poly([px - 2, py - 2, px + 2, py - 2, px + 2, py - 20, px, py - 24, px - 2, py - 20]).fill(shade(col, sh)); }
+        g.moveTo(ax, ay - 7).lineTo(bx, by - 7).moveTo(ax, ay - 16).lineTo(bx, by - 16).stroke({ color: shade(col, 0.7 * sh), width: 2 });
+      } else {
+        g.poly([ax, ay - 2, bx, by - 2, bx, by - 24, ax, ay - 24]).fill(shade(col, 0.85 * sh));
+        for (let k = 1; k < 6; k++) { const u = k / 6; g.moveTo(ax + (bx - ax) * u, ay + (by - ay) * u - 2).lineTo(ax + (bx - ax) * u, ay + (by - ay) * u - 24).stroke({ color: 0x000000, alpha: 0.25, width: 1 }); }
+        g.poly([ax, ay - 24, bx, by - 24, bx, by - 27, ax, ay - 27]).fill(shade(col, 1.15));
+      }
       g.rect(ax - 2, ay - 27, 4, 27).fill(shade(col, 0.7)); g.rect(bx - 2, by - 27, 4, 27).fill(shade(col, 0.7));
+    } else if (p.kind === 'porch') {
+      const q = (dx: number, dy: number, lift: number) => { const w2 = worldToScreen(p.x + dx, p.y + dy); return [w2.x - s.x, w2.y - s.y - lift]; };
+      const x0 = -1.4, x1 = 1.4, y0 = -0.5, y1 = 1.3, h = 7;
+      g.poly([q(x0, y1, 0), q(x1, y1, 0), q(x1, y1, h), q(x0, y1, h)].flat()).fill(0x5a4632); // front face
+      g.poly([q(x1, y1, 0), q(x1, y0, 0), q(x1, y0, h), q(x1, y1, h)].flat()).fill(0x45341f);
+      g.poly([q(x0, y0, h), q(x1, y0, h), q(x1, y1, h), q(x0, y1, h)].flat()).fill(0x8a6a48);
+      for (let k = 1; k < 5; k++) { const a1 = q(x0, y0 + (y1 - y0) * k / 5, h), b1 = q(x1, y0 + (y1 - y0) * k / 5, h); g.moveTo(a1[0], a1[1]).lineTo(b1[0], b1[1]).stroke({ color: 0x000000, alpha: 0.2, width: 1 }); }
+      g.poly([q(-0.5, y1, 0), q(0.5, y1, 0), q(0.5, y1 + 0.35, -2), q(-0.5, y1 + 0.35, -2)].flat()).fill(0x7a6040); // step
+      for (const px of [x0 + 0.15, x1 - 0.15]) { const t0 = q(px, y1 - 0.1, h), t1 = q(px, y1 - 0.1, h + 44); g.rect(t0[0] - 2, t1[1], 4, t0[1] - t1[1]).fill(0xd8d2c4); }
+      g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.45; out.push(g); continue;
     } else if (p.kind === 'rock') {
       g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
       g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);

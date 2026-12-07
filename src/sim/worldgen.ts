@@ -1,5 +1,6 @@
 import { Building, ChunkSource, GameMap, Place, Prop, PropKind, Tile, vnoise } from './map';
 import { furnishing } from './furniture';
+import { OUT_SOLID, OUT_NAMES, outIdx } from './dress';
 import type { LL, RegionData, RoadClass } from './region';
 import { POI_SIZE } from './region';
 
@@ -212,8 +213,23 @@ export class RegionWorld implements ChunkSource {
     };
     if (hash(id, 4, 200) < 0.75) { // side fences, with a gap or two so nobody is walled in
       const g1 = b.y + 2 + Math.floor(hash(id, 5, 200) * 6);
-      for (const fx of [b.x - 2, b.x + b.w + 1]) for (let fy = b.y - 1; fy <= y1 + 3; fy++) if (fy !== g1 && fy !== g1 + 1) put(fx, fy, 'fence', 1, true);
+      const pk = hash(id, 6, 200) < 0.5 ? 1 : 0; // v bit 0: white picket; bit 1: runs along x
+      for (const fx of [b.x - 2, b.x + b.w + 1]) for (let fy = b.y - 1; fy <= y1 + 3; fy++) if (fy !== g1 && fy !== g1 + 1) put(fx, fy, 'fence', pk, true);
+      if (hash(id, 7, 200) < 0.6) for (let fx = b.x - 1; fx <= b.x + b.w; fx++) if (fx !== b.x + 3) put(fx, b.y - 2, 'fence', pk | 2, true); // back fence, one gap
+      if (pk && hash(id, 8, 200) < 0.6) for (let fx = b.x - 1; fx <= b.x + b.w; fx++) if (Math.abs(fx - dx) > 2 && fx !== b.x - 1 && fx !== b.x + b.w) put(fx, y1 + 2, 'fence', 3, true); // picket front, with a wide gap at the path
     }
+    { // yard dressing: bushes, gardens and the odds and ends of a lived-in lot
+      const dsp = (n: (typeof OUT_NAMES)[number], x: number, y: number) => put(x, y, 'spr', outIdx(n), OUT_SOLID.has(n)), rr = (q: number) => hash(id, q, 210);
+      const bx0 = b.x - 1, bx1 = b.x + b.w, by0 = b.y - 1;
+      for (let xx = b.x + 1; xx < b.x + b.w - 1; xx += 2) if (Math.abs(xx - dx) > 2 && rr(xx) < 0.5) dsp(rr(xx + 100) < 0.5 ? 'bush' : 'bush_flowers', xx, y1); // foundation planting along the front
+      const back = [['grill', 1], ['doghouse', 2], ['trampoline', 3], ['garden_bed', 4], ['wheelbarrow', 5], ['picnic_table', 6], ['propane', 7], ['firewood', 8], ['swing', 9], ['ac_unit', 10], ['tires', 11], ['bin', 12]] as const;
+      for (const [n, q] of back) if (rr(q) < 0.32) dsp(n, b.x + 1 + Math.floor(rr(q + 50) * (b.w - 2)), by0 - 1 - Math.floor(rr(q + 70) * 3));
+      if (rr(20) < 0.5) dsp('garden_bed', bx0 + 1, by0 - 1);
+      if (rr(21) < 0.4) dsp('bin', b.x + 1, y1 + 1);
+      if (rr(22) < 0.35) dsp('trash_bag_pile', bx1, y1 + 1);
+      if (rr(23) < 0.3) dsp('bush_dry', bx0, y1 + 1);
+    }
+    put(dx, y1, 'porch', 0);
     const drive = k >= 3 && k <= 16 && hash(id, 1, 200) < 0.85;
     if (drive) for (let yy = y1; yy < y1 + k; yy++) for (let xx = dx - 1; xx <= dx + 1; xx++) put(xx, yy, 'drive');
     if (drive) { put(dx + 3, y1 + k - 1, 'mailbox'); if (hash(id, 2, 200) < 0.5) put(dx - 3, y1 + k - 1, 'mailbox'); }
@@ -354,6 +370,14 @@ export class RegionWorld implements ChunkSource {
           else if (r < 0.016) { c.tiles[i] = Tile.Obstacle; c.props.push({ kind: 'bin', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) }); }
           else if (r < 0.019) c.props.push({ kind: 'pole', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
         }
+        { // sprite dressing: street furniture near roads, bushes and clutter everywhere people lived
+          const dr = (n: (typeof OUT_NAMES)[number], r = 0) => { if (OUT_SOLID.has(n)) c.tiles[i] = Tile.Obstacle; c.props.push({ kind: 'spr', x: x + 0.5, y: y + 0.5, r, v: outIdx(n) }); };
+          const q = hash(x, y, 40), urban = z >= 1 && z <= 3;
+          if (urban && nearRoad) { if (q < 0.0022) dr('hydrant'); else if (q < 0.0042) dr(hash(x, y, 41) < 0.5 ? 'sign_stop' : 'sign_street', hash(x, y, 42) < 0.5 ? 0 : 1); else if (q < 0.0054) dr('cone'); else if (q < 0.0066) dr('bench', hash(x, y, 43) < 0.5 ? 0 : 1); else if (q < 0.0074) dr('bus_stop', 1); else if (q < 0.0082) dr('phone_box'); else if (q < 0.009) dr('vending'); else if (q < 0.0105) dr('trash_bag_pile'); else if (q < 0.0118) dr('shopping_cart', hash(x, y, 44) < 0.5 ? 0 : 1); else if (q < 0.0132) dr('dumpster', hash(x, y, 45) < 0.5 ? 0 : 1); else if (q < 0.0146) dr('cardboard_litter'); else if (q < 0.016) dr('sandbags'); }
+          else if (urban) { if (q < 0.012) dr('bush'); else if (q < 0.0175) dr('bush_flowers'); else if (q < 0.022) dr('bush_dry'); else if (q < 0.0235) dr('cardboard_litter'); else if (q < 0.0248) dr('trash_bag_pile'); else if (q < 0.0262) dr('boxes'); else if (q < 0.0272) dr('tires'); }
+          else if (z === 5 || z === 6 || z === 0) { if (q < 0.006) dr('bush_dry'); else if (q < 0.0075) dr('rock_big'); else if (q < 0.0085) dr('log_pile', hash(x, y, 46) < 0.5 ? 0 : 1); else if (q < 0.0095) dr('stump'); else if (q < 0.0105) dr('barrels'); }
+          else if (q < 0.009) dr('bush');
+        }
         if (z !== 4 && z !== 5 && hash(x, y, 9) < 0.004) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
         else if (z !== 4 && z !== 5 && hash(x, y, 10) < 0.003) c.props.push({ kind: 'litter', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
       } else if (c.tiles[i] === Tile.Road && hash(x, y, 11) < 0.0015) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
@@ -361,7 +385,7 @@ export class RegionWorld implements ChunkSource {
       else if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 14) < 0.004) c.props.push({ kind: 'blood', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 15) * 4), v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'porch' ? t === Tile.Grass || t === Tile.Road : p.kind === 'spr' ? (OUT_SOLID.has(OUT_NAMES[p.v]) ? t === Tile.Obstacle : t === Tile.Grass || t === Tile.Road) : p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

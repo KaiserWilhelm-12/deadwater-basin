@@ -26,6 +26,31 @@ function facePt(face: 'L' | 'R', x: number, y: number, u: number, v: number, H =
 const facePoly = (face: 'L' | 'R', x: number, y: number, u0: number, u1: number, v0: number, v1: number, H = WALL_H) =>
   [facePt(face, x, y, u0, v0, H), facePt(face, x, y, u1, v0, H), facePt(face, x, y, u1, v1, H), facePt(face, x, y, u0, v1, H)].flat();
 
+
+/** Paint colour of the room a wall face looks into (nx, ny is a floor tile of the building): houses get a bedroom/bath side and a kitchen/living side. */
+function roomPaint(b: Building, nx: number, ny: number): number {
+  const k = Math.abs(b.id ?? b.x * 31 + b.y), east = b.kind === 'house' && nx - b.x > Math.round(b.w * 0.55);
+  if (b.kind !== 'house') return [0xb8bcb0, 0x9aa8a0, 0xc0b8a0, 0xa8aeb4][k % 4];
+  return east ? [0x8fb8c8, 0xc8aaa4, 0xa8b8a0, 0x9eb0c8][k % 4] : [0xa8c8b0, 0xd8c8a0, 0xb0a8c0, 0xc8b490][(k >> 2) % 4];
+}
+/** A frame, poster, clock or shelf on an interior wall face. v in 0..1 picks the kind. */
+function wallDecor(w: Graphics, face: 'L' | 'R', x: number, y: number, k: number, H: number, v: number, sh: number) {
+  const u0 = 0.28 + (v * 7 % 1) * 0.15;
+  if (v < 0.3) { // framed picture
+    w.poly(facePoly(face, x, y, u0, u0 + 0.4, 0.42 * k, 0.78 * k, H)).fill(shade(0x4a3828, sh));
+    w.poly(facePoly(face, x, y, u0 + 0.05, u0 + 0.35, 0.47 * k, 0.73 * k, H)).fill(shade([0x6a8aa0, 0xa08a5a, 0x7a9a7a, 0xb07a6a][Math.floor(v * 13) % 4], sh));
+  } else if (v < 0.55) { // poster
+    w.poly(facePoly(face, x, y, u0, u0 + 0.28, 0.4 * k, 0.88 * k, H)).fill(shade([0xd8c8a0, 0xc86a5a, 0x5a7aa8, 0xe0d8c8][Math.floor(v * 29) % 4], sh));
+    w.poly(facePoly(face, x, y, u0 + 0.05, u0 + 0.23, 0.55 * k, 0.65 * k, H)).fill(shade(0x2a2a2a, sh));
+  } else if (v < 0.75) { // shelf with things on it
+    w.poly(facePoly(face, x, y, 0.2, 0.8, 0.52 * k, 0.55 * k, H)).fill(shade(0x5a4230, sh));
+    w.poly(facePoly(face, x, y, 0.26, 0.38, 0.55 * k, 0.68 * k, H)).fill(shade(0xb84a3a, sh)); w.poly(facePoly(face, x, y, 0.46, 0.56, 0.55 * k, 0.64 * k, H)).fill(shade(0x4a7a5a, sh)); w.poly(facePoly(face, x, y, 0.62, 0.74, 0.55 * k, 0.72 * k, H)).fill(shade(0xd0b050, sh));
+  } else { // wall clock
+    const [cx, cy] = facePt(face, x, y, 0.5, 0.7 * k, H);
+    w.circle(cx, cy, 6).fill(shade(0xe8e4d8, sh)).stroke({ color: 0x2a2a2a, width: 1 }); w.moveTo(cx, cy).lineTo(cx, cy - 4).moveTo(cx, cy).lineTo(cx + 3, cy).stroke({ color: 0x222222, width: 1 });
+  }
+}
+
 const GRASS_BIOME = [PAL.grass, 0x5d5c3f, 0x2f4232, 0x585b5c]; // grass, dry prairie, forest floor, rock and scree
 const GRASS_ALT = [PAL.grassAlt, 0x666448, 0x364b38, 0x62666a];
 
@@ -93,7 +118,9 @@ export class ChunkWorld {
         else if (t === Tile.Water) col = shade(PAL.water, j);
         else if (t === Tile.Floor) {
           const fb = buildingAtTile(map, tx, ty), fk = fb ? (fb.id ?? fb.x * 31 + fb.y) : 0;
-          if (fb && fb.kind === 'house') col = tx - fb.x > Math.round(fb.w * 0.55) ? shade([0x8a9094, 0x7f8c8a][fk % 2], ((tx + ty) & 1) ? 1.1 : 0.9) : shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
+          if (fb && fb.kind === 'house' && tx - fb.x > Math.round(fb.w * 0.55)) col = ((tx + ty) & 1) ? 0xd6dadb : [0x5f8fa6, 0x6a8a7a][fk % 2]; // bath and bedroom side: checker tile
+          else if (fb && fb.kind === 'house' && ty - fb.y < 4) col = ((tx + ty) & 1) ? 0xcfcfc4 : 0x4c5a60; // kitchen band
+          else if (fb && fb.kind === 'house') col = shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
           else if (fb) col = shade([0x8a8c84, 0x7b8085, 0x75786f][fk % 3], ((tx + ty) & 1) ? 1.1 : 0.92);
           else col = shade(PAL.floor, j);
         }
@@ -123,28 +150,42 @@ export class ChunkWorld {
           let w: Graphics | undefined;
           if (isNear) { const nk = `${bi}:${d}`; let e = nearWalls.get(nk); if (!e) { e = { g: new Graphics(), b: b! }; e.g.zIndex = d + 1; nearWalls.set(nk, e); } w = e.g; }
           else { w = walls.get(d); if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); } }
-          const H = wallHOf(b), x = s.x, y = s.y - H;
+          const H = wallHOf(b), x = s.x, y = s.y - H, k = WALL_H / H;
           const cedar = b ? wallColor(b) : PAL.basalt;
-          const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
-          w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x - TILE_W / 2, y + TILE_H / 2 + H]).fill(lf);
-          w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x + TILE_W / 2, y + TILE_H / 2 + H]).fill(rf);
-          for (const face of ['L', 'R'] as const)
-            for (let k = 1; k < 6; k++) {
-              const [x0, y0] = facePt(face, x, s.y, 0, k / 6 * (WALL_H / H), H), [x1, y1] = facePt(face, x, s.y, 1, k / 6 * (WALL_H / H), H);
+          const door = !!b && (b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4);
+          const FACES = [['L', 0, 1], ['R', 1, 0]] as const;
+          const inner = (ex: number, ey: number) => { if (!b) return false; const nx = tx + ex, ny = ty + ey, nt = tileAt(map, nx, ny); return buildingAtTile(map, nx, ny) === b && nt !== Tile.Wall && nt !== Tile.Window; };
+          for (const [face, ex, ey] of FACES) {
+            const inn = inner(ex, ey), sh = face === 'L' ? 1.0 : 0.74;
+            const col = inn ? shade(roomPaint(b!, tx + ex, ty + ey), sh * j) : shade(cedar, (face === 'L' ? 1.0 : 0.72) * j);
+            w.poly(face === 'L' ? [x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x - TILE_W / 2, y + TILE_H / 2 + H] : [x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x + TILE_W / 2, y + TILE_H / 2 + H]).fill(col);
+            if (!inn) for (let q = 1; q < 6; q++) {
+              const [x0, y0] = facePt(face, x, s.y, 0, q / 6 * k, H), [x1, y1] = facePt(face, x, s.y, 1, q / 6 * k, H);
               w.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.22, width: 1 });
+            } else { // inside: baseboard, a lighter band above it and a top trim; occasional wall decor
+              w.poly(facePoly(face, x, s.y, 0, 1, 0, 0.07 * k, H)).fill(shade(0x3a2c22, sh));
+              w.poly(facePoly(face, x, s.y, 0, 1, 0.07 * k, 0.4 * k, H)).fill({ color: 0xffffff, alpha: 0.07 });
+              w.poly(facePoly(face, x, s.y, 0, 1, 0.96 * k, 1.0 * k, H)).fill(shade(0xd8d0c0, sh));
+              const hv = hash2(tx * 13 + ex, ty * 17 + ey);
+              if (!isWin && !door && hv < 0.42) wallDecor(w, face, x, s.y, k, H, hv / 0.42, sh);
             }
+          }
           diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
           if (b) {
-            const door = b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4;
-            for (const [face, ex, ey] of [['L', 0, 1], ['R', 1, 0]] as const) {
-              if (door || buildingAtTile(map, tx + ex, ty + ey) === b) continue;
-              if (!isWin && hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62) continue; // real windows always show a pane; the rest is sparse decoration
+            for (const [face, ex, ey] of FACES) {
+              const inn = inner(ex, ey);
+              if (door && !inn) continue;
+              if (!isWin && (inn || hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62)) continue; // real windows always show a pane; the rest is sparse decoration
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
-              const k = WALL_H / H;
-              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35 * k, 0.72 * k, H)).fill(lit ? PAL.windowLit : PAL.window);
-              if (H > WALL_H && hash2(tx * 7 + 1, ty * 11) < 0.8) { const lit2 = hash2(tx + 5, ty * 3) > 0.6; w.poly(facePoly(face, x, s.y, 0.3, 0.7, (WALL_H + 22) / H, (WALL_H + 52) / H, H)).fill(lit2 ? PAL.windowLit : PAL.window); }
+              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35 * k, 0.72 * k, H)).fill(inn ? 0x2a3a4a : lit ? PAL.windowLit : PAL.window);
+              if (inn) { // curtains: two drapes and a rail
+                const cc = [0xb8a888, 0x8a6a6a, 0x7a8a7a, 0xc8c0b0][Math.floor(hash2(tx, ty) * 4)], sh2 = face === 'L' ? 1 : 0.74;
+                w.poly(facePoly(face, x, s.y, 0.22, 0.42, 0.3 * k, 0.8 * k, H)).fill(shade(cc, sh2)); w.poly(facePoly(face, x, s.y, 0.58, 0.78, 0.3 * k, 0.8 * k, H)).fill(shade(cc, sh2 * 0.92));
+                w.poly(facePoly(face, x, s.y, 0.18, 0.82, 0.78 * k, 0.82 * k, H)).fill(shade(0x4a3a2c, sh2));
+              }
+              if (!inn && H > WALL_H && hash2(tx * 7 + 1, ty * 11) < 0.8) { const lit2 = hash2(tx + 5, ty * 3) > 0.6; w.poly(facePoly(face, x, s.y, 0.3, 0.7, (WALL_H + 22) / H, (WALL_H + 52) / H, H)).fill(lit2 ? PAL.windowLit : PAL.window); }
               const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53 * k, H);
-              if (lit) windows.push({ x: wx, y: wy, lit });
+              if (lit && !inn) windows.push({ x: wx, y: wy, lit });
             }
           }
         }

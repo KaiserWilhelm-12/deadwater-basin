@@ -21,6 +21,7 @@ import { SURVIVORS } from './anim/look';
 import { craft } from './sim/craft';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
 import { BaseLayer } from './baselayer';
+import { loadProps } from './anim/propsheet';
 import { makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
 import { Interp } from './interp';
 import { Atmosphere } from './atmosphere';
@@ -83,6 +84,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const mapImg = rw ? buildMapImage(rw) : document.createElement('canvas');
   const tex: GroundTex = {};
   await loadCharAtlases(INFECTED_ATLASES);
+  await loadProps();
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
     try { const t = await Assets.load(`${import.meta.env.BASE_URL}tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }
   }));
