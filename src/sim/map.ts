@@ -1,6 +1,6 @@
 export const MAP_SIZE = 64;
 export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6 }
-export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock';
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
 export interface Building {

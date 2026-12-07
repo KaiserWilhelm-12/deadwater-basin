@@ -1,4 +1,5 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Sprite } from 'pixi.js';
+import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { shade } from './palette';
 import { TUNING } from './sim/items';
@@ -59,7 +60,11 @@ export class BaseLayer {
       const cp = ip.at(`c${c.id}`, c), sp = worldToScreen(cp.x, cp.y); g.position.set(sp.x, sp.y); g.zIndex = cp.x + cp.y;
       const l = Math.hypot(c.fx, c.fy) || 1, hx = c.fx / l, hy = c.fy / l;
       const head = Math.atan2(hy, hx), last = (g as unknown as { _h?: number })._h;
-      if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(1) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // redraw the oriented body only when it turns
+      const cf = carFrame(c.id, hx, hy);
+      if (cf) { // Blender-rendered sprite, one of 8 headings
+        const sp = g.getChildAt(2) as Sprite; sp.texture = cf.tex; sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = CAR_TINTS[c.id % CAR_TINTS.length]; sp.visible = true;
+        g.getChildAt(1).visible = false; g.getChildAt(3).visible = true;
+      } else if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(1) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // fallback: redraw the oriented box only when it turns
       g.getChildAt(0).visible = s.player.driving === c.id && c.speed > 0.3; // headlight pool while moving
     }
   }
@@ -95,7 +100,9 @@ function drawGenerator(): Graphics {
 function drawCar(): Graphics {
   const g = new Graphics();
   const lights = new Graphics().ellipse(0, 0, 60, 24).fill({ color: 0xffe9a8, alpha: 0.2 }); lights.visible = false;
-  g.addChild(lights, new Graphics());
+  const sp = new Sprite(); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.visible = false;
+  const shadow = new Graphics().ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 }); shadow.visible = false;
+  g.addChild(lights, new Graphics(), sp, shadow);
   return g;
 }
 

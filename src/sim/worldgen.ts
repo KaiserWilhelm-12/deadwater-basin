@@ -1,4 +1,4 @@
-import { Building, ChunkSource, GameMap, Place, Prop, Tile, vnoise } from './map';
+import { Building, ChunkSource, GameMap, Place, Prop, PropKind, Tile, vnoise } from './map';
 import type { LL, RegionData, RoadClass } from './region';
 import { POI_SIZE } from './region';
 
@@ -199,6 +199,26 @@ export class RegionWorld implements ChunkSource {
     return { x, y, w, h, door: { x: dx, y: y + h - 1 }, kind, name, id: y * WORLD + x };
   }
 
+  /** Front yard of a house (decided from the building alone, so every chunk it touches agrees): driveway to the street, hedges, mailbox, a couple of trees. */
+  private yard(c: Chunk, b: Building, x0: number, y0: number) {
+    const dx = b.door!.x, y1 = b.y + b.h, id = b.id ?? 0;
+    let k = 0; while (k < 18 && this.kind(dx, y1 + k) !== Tile.Road) k++;
+    const put = (x: number, y: number, kind: PropKind, v = 0, solid = false) => {
+      if (x < x0 || x >= x0 + CH || y < y0 || y >= y0 + CH) return;
+      const i = (y - y0) * CH + (x - x0); if (c.tiles[i] !== Tile.Grass) return;
+      if (solid) c.tiles[i] = Tile.Obstacle;
+      c.props.push({ kind, x: x + 0.5, y: y + 0.5, r: 0, v });
+    };
+    const drive = k >= 3 && k <= 16 && hash(id, 1, 200) < 0.85;
+    if (drive) for (let yy = y1; yy < y1 + k; yy++) for (let xx = dx - 1; xx <= dx + 1; xx++) put(xx, yy, 'drive');
+    if (drive) { put(dx + 3, y1 + k - 1, 'mailbox'); if (hash(id, 2, 200) < 0.5) put(dx - 3, y1 + k - 1, 'mailbox'); }
+    const hedgeY = y1 + 1 + Math.floor(hash(id, 3, 200) * 2);
+    if (hash(id, 4, 200) < 0.65) for (let xx = b.x; xx <= dx - 3; xx++) put(xx, hedgeY, 'hedge', Math.floor(hash(xx, id, 201) * 3), true);
+    if (hash(id, 5, 200) < 0.45) for (let xx = dx + 3; xx < b.x + b.w; xx++) put(xx, hedgeY, 'hedge', Math.floor(hash(xx, id, 202) * 3), true);
+    for (let t = 0; t < 3; t++) if (hash(id, 6 + t, 200) < 0.7) { const tx = b.x - 2 + Math.floor(hash(id, 10 + t, 200) * (b.w + 4)), ty = b.y + b.h + 3 + Math.floor(hash(id, 20 + t, 200) * 5); if (!drive || Math.abs(tx - dx) > 3) put(tx, ty, 'tree', Math.floor(hash(tx, ty, 203) * 3), true); }
+    if (hash(id, 30, 200) < 0.6) put(b.x - 2, b.y + 1 + Math.floor(hash(id, 31, 200) * (b.h - 2)), 'tree', 1, true);
+  }
+
   /** The lattice lots of one block: houses, shops or warehouses, decided by the zone and by the hash of the block. */
   private lots(ia: number, ib: number): Building[] {
     const key = (ia + 2) * 4096 + ib + 2;
@@ -301,6 +321,7 @@ export class RegionWorld implements ChunkSource {
       const sx = b.door!.x - x0, sy = b.door!.y + 1 - y0;
       if (sx >= 0 && sx < CH && sy >= 0 && sy < CH && c.tiles[sy * CH + sx] === Tile.Obstacle) c.tiles[sy * CH + sx] = Tile.Grass;
     });
+    for (const b of c.buildings) if (b.kind === 'house') this.yard(c, b, x0, y0);
     // parked cars: 5 x 2 tiles on a street edge, from a 24 x 20 slot lattice
     for (let sy = Math.floor((y0 - 4) / 20); sy <= Math.floor((y0 + CH) / 20); sy++) for (let sx = Math.floor((x0 - 6) / 24); sx <= Math.floor((x0 + CH) / 24); sx++) {
       if (hash(sx, sy, 100) > 0.07) continue;
@@ -327,7 +348,7 @@ export class RegionWorld implements ChunkSource {
       } else if (c.tiles[i] === Tile.Road && hash(x, y, 11) < 0.0015) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'tree' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'tree' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

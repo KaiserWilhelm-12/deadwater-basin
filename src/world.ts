@@ -3,6 +3,7 @@ import { hash2, PAL, shade } from './palette';
 import { TILE_H, TILE_W, worldToScreen } from './sim/iso';
 import { Building, buildingAtTile, GameMap, Prop, Tile, tileAt } from './sim/map';
 import { buildProps } from './props';
+import { drawRoof, wallColor } from './roofs';
 
 export const WALL_H = 72;
 export const CHUNK = 16;
@@ -111,7 +112,7 @@ export class ChunkWorld {
           let w = walls.get(d);
           if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); }
           const x = s.x, y = s.y - WALL_H;
-          const cedar = b ? PAL.cedar[Math.abs(bi) % 3] : PAL.basalt;
+          const cedar = b ? wallColor(b) : PAL.basalt;
           const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
           w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x - TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(lf);
           w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x + TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(rf);
@@ -146,25 +147,15 @@ export class ChunkWorld {
         const cols = [0x8a8470, 0x5a6a72, 0x7a4a3a, 0x6a6a5a];
         ground.rect(s.x, s.y, 3, 2).fill({ color: cols[p.v], alpha: 0.9 });
         ground.rect(s.x + 6, s.y + 3, 2, 2).fill({ color: cols[(p.v + 1) % 4], alpha: 0.8 });
+      } else if (p.kind === 'drive') {
+        const a = worldToScreen(p.x - 0.5, p.y - 0.5), b2 = worldToScreen(p.x + 0.5, p.y - 0.5), c2 = worldToScreen(p.x + 0.5, p.y + 0.5), d2 = worldToScreen(p.x - 0.5, p.y + 0.5);
+        ground.poly([a.x, a.y, b2.x, b2.y, c2.x, c2.y, d2.x, d2.y]).fill({ color: 0x77766c, alpha: 0.95 });
       } else if (p.kind === 'lamp') lamps.push({ x: p.x, y: p.y });
     }
     const roofs: Roof[] = [];
     const own = map.src ? map.src.ownBuildingsIn(cx, cy) : map.buildings.filter((b) => Math.floor(b.x / CHUNK) === cx && Math.floor(b.y / CHUNK) === cy);
     own.forEach((b) => {
-      const i = Math.abs(b.id ?? b.x * 31 + b.y);
-      const g = new Graphics();
-      const pt = (x: number, y: number) => { const s = worldToScreen(x, y); return [s.x, s.y - WALL_H]; };
-      const base = PAL.roofs[i % 3];
-      g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).fill(base);
-      for (let k = 1; k < b.w * 2; k++) {
-        const [x0, y0] = pt(b.x + k / 2, b.y), [x1, y1] = pt(b.x + k / 2, b.y + b.h);
-        g.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.2, width: 1 });
-      }
-      for (let k = 0; k < 4; k++) {
-        const [px, py] = pt(b.x + 0.5 + hash2(i, k) * (b.w - 1), b.y + 0.5 + hash2(k, i + 9) * (b.h - 1));
-        g.ellipse(px, py, 10 + k * 3, 5 + k).fill({ color: hash2(i + k, 3) > 0.5 ? 0x8a4f33 : 0x2a3a2c, alpha: 0.35 });
-      }
-      g.poly([pt(b.x, b.y), pt(b.x + b.w, b.y), pt(b.x + b.w, b.y + b.h), pt(b.x, b.y + b.h)].flat()).stroke({ color: shade(base, 0.45), width: 3 });
+      const g = drawRoof(b, WALL_H);
       g.zIndex = b.x + b.w + b.y + b.h + 0.9;
       this.objects.addChild(g);
       roofs.push({ b, g });
