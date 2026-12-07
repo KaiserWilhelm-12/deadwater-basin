@@ -180,16 +180,16 @@ export class RegionWorld implements ChunkSource {
       if (n2 > 0.5 - (n - 0.5) * 0.3 && hash(x, y, 1) < 0.3) { this.sTree = true; return Tile.Obstacle; }
     } else if (zone === Z.forest) {
       this.sB = 2;
-      if (vnoise(x / 12 + 40, y / 12) > 0.45 && hash(x, y, 2) < 0.22) { this.sTree = true; return Tile.Obstacle; }
+      if (vnoise(x / 12 + 40, y / 12) > 0.36 && hash(x, y, 2) < 0.36) { this.sTree = true; return Tile.Obstacle; }
     } else if (zone === Z.mesa) {
       this.sB = 3;
       if (this.zoneAt(x - 4, y) !== Z.mesa || this.zoneAt(x + 4, y) !== Z.mesa || this.zoneAt(x, y - 4) !== Z.mesa || this.zoneAt(x, y + 4) !== Z.mesa) { if (((x >> 5) + (y >> 5)) % 3 !== 0) return Tile.Wall; }
       else if (vnoise(x / 9, y / 9) > 0.7 && hash(x, y, 3) < 0.04) return Tile.Obstacle;
     } else if (zone === Z.none || zone === Z.farm) {
       this.sB = 1;
-      if (vnoise(x / 70, y / 70) > 0.62 && vnoise(x / 26 + 9, y / 26) > 0.6 && hash(x, y, 4) < 0.1) { this.sTree = true; return Tile.Obstacle; }
+      if (vnoise(x / 70, y / 70) > 0.5 && vnoise(x / 26 + 9, y / 26) > 0.5 && hash(x, y, 4) < 0.16) { this.sTree = true; return Tile.Obstacle; }
     } else if (zone === Z.park) { if (hash(x, y, 5) < 0.015) { this.sTree = true; return Tile.Obstacle; } }
-    else if (urbanish && hash(x, y, 6) < 0.0025 && vnoise(x / 30, y / 30) > 0.3) { this.sTree = true; return Tile.Obstacle; }
+    else if (urbanish && hash(x, y, 6) < 0.011 && vnoise(x / 30, y / 30) > 0.25) { this.sTree = true; return Tile.Obstacle; }
     return Tile.Grass;
   }
   private field = (x: number, y: number) => vnoise(x / 200 + 11, y / 200 + 5) > 0.7;
@@ -353,9 +353,11 @@ export class RegionWorld implements ChunkSource {
         if (z !== 4 && z !== 5 && hash(x, y, 9) < 0.004) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
         else if (z !== 4 && z !== 5 && hash(x, y, 10) < 0.003) c.props.push({ kind: 'litter', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
       } else if (c.tiles[i] === Tile.Road && hash(x, y, 11) < 0.0015) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
+      if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 12) < 0.0016) c.props.push({ kind: 'corpse', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 13) * 4), v: pv(x, y) });
+      else if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 14) < 0.004) c.props.push({ kind: 'blood', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 15) * 4), v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

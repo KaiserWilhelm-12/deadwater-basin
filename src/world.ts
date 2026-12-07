@@ -6,6 +6,8 @@ import { buildProps } from './props';
 import { drawRoof, wallColor } from './roofs';
 
 export const WALL_H = 72;
+/** Tall (two-storey looking) houses: roughly two in five. The upper floor is exterior only; the sim has one level. */
+export const wallHOf = (b?: Building | null) => (b && b.kind === 'house' && (b.id ?? b.x * 31 + b.y) % 5 < 2 ? 132 : WALL_H);
 export const CHUNK = 16;
 export interface Window { x: number; y: number; lit: boolean }
 export type GroundTex = Partial<Record<'asphalt' | 'moss' | 'gravel' | 'water', Texture>>;
@@ -15,14 +17,14 @@ const diamond = (g: Graphics, x: number, y: number) =>
   g.poly([x, y, x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x - TILE_W / 2, y + TILE_H / 2]);
 
 /** A point on a wall face. face 'L' = south face, 'R' = east face. u across 0..1, v up 0..1. (x,y) = tile top-diamond vertex before lifting. */
-function facePt(face: 'L' | 'R', x: number, y: number, u: number, v: number): [number, number] {
-  const top = y - WALL_H;
+function facePt(face: 'L' | 'R', x: number, y: number, u: number, v: number, H = WALL_H): [number, number] {
+  const top = y - H;
   return face === 'L'
-    ? [x - TILE_W / 2 + (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + WALL_H * (1 - v)]
-    : [x + TILE_W / 2 - (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + WALL_H * (1 - v)];
+    ? [x - TILE_W / 2 + (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + H * (1 - v)]
+    : [x + TILE_W / 2 - (TILE_W / 2) * u, top + TILE_H / 2 + (TILE_H / 2) * u + H * (1 - v)];
 }
-const facePoly = (face: 'L' | 'R', x: number, y: number, u0: number, u1: number, v0: number, v1: number) =>
-  [facePt(face, x, y, u0, v0), facePt(face, x, y, u1, v0), facePt(face, x, y, u1, v1), facePt(face, x, y, u0, v1)].flat();
+const facePoly = (face: 'L' | 'R', x: number, y: number, u0: number, u1: number, v0: number, v1: number, H = WALL_H) =>
+  [facePt(face, x, y, u0, v0, H), facePt(face, x, y, u1, v0, H), facePt(face, x, y, u1, v1, H), facePt(face, x, y, u0, v1, H)].flat();
 
 const GRASS_BIOME = [PAL.grass, 0x5d5c3f, 0x2f4232, 0x585b5c]; // grass, dry prairie, forest floor, rock and scree
 const GRASS_ALT = [PAL.grassAlt, 0x666448, 0x364b38, 0x62666a];
@@ -121,14 +123,14 @@ export class ChunkWorld {
           let w: Graphics | undefined;
           if (isNear) { const nk = `${bi}:${d}`; let e = nearWalls.get(nk); if (!e) { e = { g: new Graphics(), b: b! }; e.g.zIndex = d + 1; nearWalls.set(nk, e); } w = e.g; }
           else { w = walls.get(d); if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); } }
-          const x = s.x, y = s.y - WALL_H;
+          const H = wallHOf(b), x = s.x, y = s.y - H;
           const cedar = b ? wallColor(b) : PAL.basalt;
           const lf = shade(cedar, 1.0 * j), rf = shade(cedar, 0.72 * j);
-          w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x - TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(lf);
-          w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + WALL_H, x + TILE_W / 2, y + TILE_H / 2 + WALL_H]).fill(rf);
+          w.poly([x - TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x - TILE_W / 2, y + TILE_H / 2 + H]).fill(lf);
+          w.poly([x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x, y + TILE_H + H, x + TILE_W / 2, y + TILE_H / 2 + H]).fill(rf);
           for (const face of ['L', 'R'] as const)
             for (let k = 1; k < 6; k++) {
-              const [x0, y0] = facePt(face, x, s.y, 0, k / 6), [x1, y1] = facePt(face, x, s.y, 1, k / 6);
+              const [x0, y0] = facePt(face, x, s.y, 0, k / 6 * (WALL_H / H), H), [x1, y1] = facePt(face, x, s.y, 1, k / 6 * (WALL_H / H), H);
               w.moveTo(x0, y0).lineTo(x1, y1).stroke({ color: 0x000000, alpha: 0.22, width: 1 });
             }
           diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
@@ -138,8 +140,10 @@ export class ChunkWorld {
               if (door || buildingAtTile(map, tx + ex, ty + ey) === b) continue;
               if (!isWin && hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62) continue; // real windows always show a pane; the rest is sparse decoration
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
-              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35, 0.72)).fill(lit ? PAL.windowLit : PAL.window);
-              const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53);
+              const k = WALL_H / H;
+              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35 * k, 0.72 * k, H)).fill(lit ? PAL.windowLit : PAL.window);
+              if (H > WALL_H && hash2(tx * 7 + 1, ty * 11) < 0.8) { const lit2 = hash2(tx + 5, ty * 3) > 0.6; w.poly(facePoly(face, x, s.y, 0.3, 0.7, (WALL_H + 22) / H, (WALL_H + 52) / H, H)).fill(lit2 ? PAL.windowLit : PAL.window); }
+              const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53 * k, H);
               if (lit) windows.push({ x: wx, y: wy, lit });
             }
           }
@@ -157,6 +161,9 @@ export class ChunkWorld {
         const cols = [0x8a8470, 0x5a6a72, 0x7a4a3a, 0x6a6a5a];
         ground.rect(s.x, s.y, 3, 2).fill({ color: cols[p.v], alpha: 0.9 });
         ground.rect(s.x + 6, s.y + 3, 2, 2).fill({ color: cols[(p.v + 1) % 4], alpha: 0.8 });
+      } else if (p.kind === 'blood' || p.kind === 'corpse') {
+        const n = p.kind === 'corpse' ? 5 : 3;
+        for (let k = 0; k < n; k++) { const a = hash2(p.x * 3 + k, p.y * 7) * 6.28, d = hash2(p.x + k * 5, p.y) * 14, rr = 3 + hash2(p.x, p.y + k) * 7; ground.ellipse(s.x + Math.cos(a) * d, s.y + Math.sin(a) * d * 0.5, rr, rr / 2).fill({ color: k % 2 ? 0x4a1512 : 0x5c1b16, alpha: 0.55 }); }
       } else if (p.kind === 'drive') {
         const a = worldToScreen(p.x - 0.5, p.y - 0.5), b2 = worldToScreen(p.x + 0.5, p.y - 0.5), c2 = worldToScreen(p.x + 0.5, p.y + 0.5), d2 = worldToScreen(p.x - 0.5, p.y + 0.5);
         ground.poly([a.x, a.y, b2.x, b2.y, c2.x, c2.y, d2.x, d2.y]).fill({ color: 0x77766c, alpha: 0.95 });
@@ -165,7 +172,7 @@ export class ChunkWorld {
     const roofs: Roof[] = [];
     const own = map.src ? map.src.ownBuildingsIn(cx, cy) : map.buildings.filter((b) => Math.floor(b.x / CHUNK) === cx && Math.floor(b.y / CHUNK) === cy);
     own.forEach((b) => {
-      const g = drawRoof(b, WALL_H);
+      const g = drawRoof(b, wallHOf(b));
       g.zIndex = b.x + b.w + b.y + b.h + 0.9;
       this.objects.addChild(g);
       roofs.push({ b, g });

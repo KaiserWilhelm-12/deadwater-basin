@@ -68,6 +68,13 @@ export function buildProps(props: Prop[]): Graphics[] {
       g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.5; out.push(g); continue;
     } else if (p.kind === 'furn') {
       drawFurn(g, p.v, p.r);
+    } else if (p.kind === 'corpse') {
+      const sh = [0x4a5a6a, 0x6a4a3a, 0x3f5a48, 0x6a6a52][p.v % 4], pt = [0x2a3038, 0x3a342c, 0x4a4a50, 0x2e3a4a][(p.v + p.r) % 4], dir = p.r & 1 ? 1 : -1, fl = p.r & 2 ? 1 : -1;
+      g.ellipse(0, 1, 17, 6).fill({ color: 0x4a1512, alpha: 0.6 });
+      g.poly([-14 * dir, 0 * fl, -2 * dir, -3, 4 * dir, 1, -8 * dir, 4]).fill(pt); // legs
+      g.poly([-2 * dir, -4, 12 * dir, -7 * fl, 15 * dir, -2, 2 * dir, 2]).fill(sh); // torso
+      g.circle(17 * dir, -4 * fl, 3.3).fill(0xb48a6c); // head
+      g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.4; out.push(g); continue;
     } else if (p.kind === 'rock') {
       g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
       g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);
