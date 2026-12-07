@@ -37,7 +37,7 @@ export function buildProps(props: Prop[]): Graphics[] {
         const soft = !flat && p.kind !== 'tree';
         if (soft) g.ellipse(0, 3, 22, 9).fill({ color: 0x000000, alpha: 0.18 });
         else if (p.kind === 'tree') g.ellipse(0, 3, 26, 11).fill({ color: 0x000000, alpha: 0.22 });
-        if (p.kind === 'tree') sp.scale.set(0.85);
+        if (p.kind === 'tree') sp.scale.set(sp.scale.x * 0.85);
         g.addChild(sp);
         g.position.set(s.x, s.y); g.zIndex = flat ? Math.floor(p.x) + Math.floor(p.y) - 0.5 : p.x + p.y;
         out.push(g); continue;
