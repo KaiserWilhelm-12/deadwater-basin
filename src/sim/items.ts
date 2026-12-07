@@ -119,7 +119,7 @@ export const TUNING = {
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
   speedWander: 0.35, speedInvestigate: 0.9, speedChase: 1.8, crawlerSpeedMul: 0.4,
   sightDay: 14, sightNight: 7, quietNoise: 2, sneakNoise: 3, walkNoise: 6, runNoise: 14, windup: 0.35,
-  barricadeHp: 14, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
+  barricadeHp: 14, doorHp: 5, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
   genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
   carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carHitSpeed: 4, carRadius: 1.0, carCount: 3,
   infectionSecs: 1500, zombieStart: 26, zombieCap: 60, respawnSecs: 20, dayLength: 2880, activeRadius: 96, seedRadius: 2,

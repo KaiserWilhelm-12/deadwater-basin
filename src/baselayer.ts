@@ -33,7 +33,8 @@ export class BaseLayer {
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
     for (const [b, g] of this.sync(this.bars, s.barricades, drawBarricade)) {
       const sp = worldToScreen(b.x, b.y); g.position.set(sp.x, sp.y); g.zIndex = b.x + b.y + 0.4;
-      g.alpha = 0.55 + 0.45 * Math.max(0, b.hp / TUNING.barricadeHp); // splintering as it takes damage
+      g.getChildAt(0).visible = !b.door; g.getChildAt(1).visible = !!b.door;
+      g.alpha = b.door ? 1 : 0.55 + 0.45 * Math.max(0, b.hp / TUNING.barricadeHp); // splintering as it takes damage
     }
     for (const [o, g] of this.sync(this.gens, s.generators, drawGenerator)) {
       const sp = worldToScreen(o.x, o.y); g.position.set(sp.x, sp.y); g.zIndex = o.x + o.y; g.visible = !hidden(o.x, o.y);
@@ -50,10 +51,14 @@ export class BaseLayer {
 }
 
 function drawBarricade(): Graphics {
-  const g = new Graphics();
+  const g = new Graphics(), boards = new Graphics(), door = new Graphics();
   for (const [x0, y0, x1, y1] of [[-17, -9, 17, 1], [-17, -2, 17, 8], [-17, 5, 17, 15]] as const) { // three boards across the doorway
-    g.poly([x0, y0, x1, y0 + 8, x1, y1 + 8, x0, y1]).fill(0x8a6a40).stroke({ color: 0x2b1f12, width: 1 });
+    boards.poly([x0, y0, x1, y0 + 8, x1, y1 + 8, x0, y1]).fill(0x8a6a40).stroke({ color: 0x2b1f12, width: 1 });
   }
+  door.poly([-16, -30, 16, -14, 16, 14, -16, -2]).fill(0x6b5a45).stroke({ color: 0x2b1f12, width: 1.5 }); // a shut door
+  door.poly([-12, -23, 12, -11, 12, 0, -12, -12]).stroke({ color: 0x4a3c2c, width: 1 });
+  door.circle(10, 2, 1.8).fill(0xb8a46a);
+  g.addChild(boards, door);
   return g;
 }
 

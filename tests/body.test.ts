@@ -38,3 +38,18 @@ describe('saves', () => {
     expect(loadSave(JSON.stringify({ ...JSON.parse(serialize(s)), version: SAVE_VERSION + 5 })).state).toBeNull();
   });
 });
+
+import { Tile } from '../src/sim/map';
+import { doorOf } from '../src/sim/base';
+describe('doors', () => {
+  it('can be shut and reopened with the action button', () => {
+    const s = fresh(); const b = map.buildings[0], d = doorOf(b);
+    s.player.x = d.cx; s.player.y = d.cy + 1.2; s.player.fx = 0; s.player.fy = -1;
+    step(s, map, { ...idle, interact: true });
+    expect(s.barricades.some((x) => x.door)).toBe(true);
+    expect(map.tiles[d.ty * map.size + d.tx]).toBe(Tile.Obstacle);
+    step(s, map, { ...idle, interact: true });
+    expect(s.barricades.length).toBe(0);
+    expect(map.tiles[d.ty * map.size + d.tx]).toBe(Tile.Floor);
+  });
+});

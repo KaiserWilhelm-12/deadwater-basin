@@ -47,7 +47,9 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'f
     const b = buildingsNear(m, p.x, p.y, TUNING.doorReach + 1).find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
     if (!b) return [msg('Stand by a door to barricade it')];
     const d = doorOf(b);
-    if (s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return [msg('Already barricaded')];
+    const shut = s.barricades.find((x) => x.x === d.cx && x.y === d.cy);
+    if (shut?.door) { shut.door = false; shut.hp = TUNING.barricadeHp; take(); return [msg('Door boarded up')]; } // a shut door can be reinforced in place
+    if (shut) return [msg('Already barricaded')];
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9; // per-axis: a body corner in the tile would be trapped in the new wall
     if (inBox(p) || s.zombies.some(inBox)) return [msg('Clear the doorway first')];
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
@@ -82,20 +84,41 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   }
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
-    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, bar.x, bar.y, Tile.Floor);
-    s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); return true;
+    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), Tile.Floor);
+    if (bar.door) ev.push(msg('Door opened'));
+    else { s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); }
+    return true;
+  }
+  const d = doorNear(s, m);
+  if (d) {
+    const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9;
+    if (inBox(p) || s.zombies.some(inBox)) { ev.push(msg('Something is in the doorway')); return true; }
+    s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.doorHp, door: true });
+    setTile(m, d.tx, d.ty, Tile.Obstacle); ev.push(msg('Door closed')); return true;
   }
   return false;
 }
 
+/** An open doorway within reach of the player. */
+function doorNear(s: GameState, m: GameMap) {
+  const p = s.player;
+  for (const b of buildingsNear(m, p.x, p.y, TUNING.doorReach + 1)) {
+    const d = doorOf(b);
+    if (dist({ x: d.cx, y: d.cy }, p.x, p.y) <= TUNING.doorReach && !s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return d;
+  }
+  return null;
+}
+
 /** What the context button would do right now (for its label). */
-export function contextAction(s: GameState): string | null {
+export function contextAction(s: GameState, m?: GameMap): string | null {
   const p = s.player;
   if (p.driving) return 'EXIT CAR';
   if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) return g.on ? 'STOP' : 'START';
-  if (nearest(s.barricades, p.x, p.y, 1.5)) return 'REMOVE';
+  const bar = nearest(s.barricades, p.x, p.y, 1.5);
+  if (bar) return bar.door ? 'OPEN' : 'REMOVE';
+  if (m && doorNear(s, m)) return 'CLOSE';
   return null;
 }
 
