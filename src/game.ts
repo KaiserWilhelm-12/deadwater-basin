@@ -8,7 +8,7 @@ import type { RegionData } from './sim/region';
 import { RegionWorld } from './sim/worldgen';
 import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
-import { createState, deserialize, GameState, repairPositions, serialize } from './sim/state';
+import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
 import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
 import { isBleeding, PART_NAMES, WOUND_DEF } from './sim/body';
 import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
@@ -32,7 +32,7 @@ export interface Hud {
   hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
-  place: string; attribution: string;
+  place: string; attribution: string; creating: boolean;
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
@@ -43,7 +43,7 @@ export interface MapInfo {
 }
 export interface Controller {
   toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
-  take(cid: number, id: ItemId): void; drop(id: ItemId): void;
+  create(ch: Character): void; take(cid: number, id: ItemId): void; drop(id: ItemId): void;
 }
 
 /** The nearest named place within reach, for the location readout. */
@@ -99,13 +99,16 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const sfx = new Sfx();
   const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
-  const saved0 = deserialize(localStorage.getItem(SAVE_KEY));
+  const loaded = loadSave(localStorage.getItem(SAVE_KEY));
+  if (loaded.backup) { localStorage.setItem(SAVE_KEY + '.backup', loaded.backup); localStorage.removeItem(SAVE_KEY); } // keep an unreadable save instead of losing it
+  const saved0 = loaded.state;
   const saved = saved0 && saved0.map === (map.id ?? 'town') ? saved0 : null; // a save from another map cannot be loaded onto this one
   let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
   if (saved) repairPositions(saved, map);
   if (saved && !map.id && saved.cars.length === 0) placeCars(saved, map); // saves from before vehicles
   applyBarricades(s, map);
   const resumed = !!saved;
+  let creating = !saved && !/[?&]char=skip/.test(location.search); // new games start at the character screen
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
   if (import.meta.env.DEV) (window as unknown as { __dwm: GameMap }).__dwm = map;
   if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
@@ -139,7 +142,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     interact: () => { interactQ = true; },
     attackHeld: (on) => { input.touchAttack = on; },
     mapInfo: () => ({ img: mapImg, size: map.size, places: map.places ?? [], player: () => ({ x: s.player.x, y: s.player.y, fx: s.player.fx, fy: s.player.fy }), seen: () => s.seen ?? {}, cars: () => s.cars, attribution: map.attribution ?? '' }),
-    restart: () => { s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
+    create: (ch) => { s = createState(map, (Date.now() & 0x7fffffff) | 1, ch); applyBarricades(s, map); creating = false; toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
+    restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
@@ -173,6 +177,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const tf0 = performance.now();
     const frameDt = Math.min(t.deltaMS / 1000, 0.1);
     acc += frameDt;
+    if (creating) acc = 0;
     let guard = 5; // clamp steps per frame so a stall cannot spiral
     while (acc >= TUNING.dt && guard-- > 0) {
       const ts0 = performance.now();
@@ -259,7 +264,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       hudAcc = 0;
       onHud({
         hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
-        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '',
+        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '', creating,
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         container: (() => { const c = containerNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(),

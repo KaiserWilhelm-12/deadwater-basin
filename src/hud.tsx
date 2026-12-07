@@ -1,6 +1,7 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
 import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
+import { PROFESSIONS, TRAITS, SKILL_NAMES } from './sim/skills';
 import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId } from './sim/items';
 
 const mono: CSSProperties = { font: '12px monospace', color: '#cfd8d3' };
@@ -139,6 +140,36 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
   );
 }
 
+const POINTS = 8;
+function CharacterScreen({ ctl }: { ctl: () => Controller }) {
+  const [name, setName] = useState('Survivor');
+  const [prof, setProf] = useState(PROFESSIONS[0].id);
+  const [traits, setTraits] = useState<string[]>([]);
+  const spent = traits.reduce((a, id) => a + (TRAITS.find((t) => t.id === id)?.cost ?? 0), 0);
+  const left = POINTS - spent;
+  const toggle = (id: string, cost: number) => setTraits((t) => t.includes(id) ? t.filter((x) => x !== id) : (cost > 0 && cost > left ? t : [...t, id]));
+  const pr = PROFESSIONS.find((p) => p.id === prof)!;
+  return (
+    <div style={{ position: 'absolute', inset: 0, background: 'rgba(8,12,11,0.94)', overflowY: 'auto', pointerEvents: 'auto', display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: 'min(760px, 94vw)', padding: '20px 0' }}>
+        <div style={{ font: 'bold 28px monospace', marginBottom: 12 }}>Who are you?</div>
+        <input value={name} maxLength={20} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.stopPropagation()} style={{ ...btn, width: '100%', padding: '8px 12px', fontSize: 18, marginBottom: 14 }} />
+        <div style={{ opacity: 0.7, marginBottom: 4 }}>Profession (a head start, never a lock-out)</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 6 }}>
+          {PROFESSIONS.map((p) => <button key={p.id} style={{ ...btn, textAlign: 'left', padding: '8px 12px', borderColor: prof === p.id ? '#e6c24a' : '#6c8a7a' }} onClick={() => setProf(p.id)}>{p.name}<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{p.blurb}</div></button>)}
+        </div>
+        <div style={{ opacity: 0.8, marginBottom: 14, fontSize: 12 }}>Skills: {Object.entries(pr.skills).map(([k, v]) => `${SKILL_NAMES[k as keyof typeof SKILL_NAMES]} ${v}`).join(', ')} | Kit: {Object.entries(pr.items).map(([k, v]) => `${ITEM_NAMES[k as ItemId]} x${v}`).join(', ')}</div>
+        <div style={{ opacity: 0.7, marginBottom: 4 }}>Traits: {left} points left (flaws give points back)</div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8, marginBottom: 18 }}>
+          {TRAITS.map((t) => { const on = traits.includes(t.id), dis = !on && t.cost > 0 && t.cost > left; return (
+            <button key={t.id} disabled={dis} style={{ ...btn, textAlign: 'left', padding: '8px 12px', opacity: dis ? 0.4 : 1, borderColor: on ? '#e6c24a' : '#6c8a7a' }} onClick={() => toggle(t.id, t.cost)}>{t.name} ({t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`})<div style={{ font: '11px monospace', fontWeight: 'normal', opacity: 0.8 }}>{t.blurb}</div></button>); })}
+        </div>
+        <button style={{ ...btn, padding: '12px 32px', fontSize: 20, borderColor: '#e6c24a' }} onClick={() => ctl().create({ name, profession: prof, traits })}>Begin</button>
+      </div>
+    </div>
+  );
+}
+
 export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
   const mins = Math.floor(hud.secs / 60);
   const [craftOpen, setCraftOpen] = useState(false);
@@ -207,7 +238,8 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
       </div>}
       {packTab && <PackPanel hud={hud} ctl={ctl} tab={packTab} setTab={setPackTab} />}
       {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}
-      {hud.dead && (
+      {hud.creating && <CharacterScreen ctl={ctl} />}
+      {hud.dead && !hud.creating && (
         <div style={{ position: 'absolute', inset: 0, background: 'rgba(30,0,0,0.75)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, pointerEvents: 'auto', animation: 'deadfade 0.8s ease 1.2s both' }}>
           <div style={{ font: 'bold 40px monospace', color: '#e04a3a' }}>YOU DIED</div>
           <div style={{ font: '18px monospace' }}>Survived {hud.day > 1 ? `${hud.day - 1} day(s), ` : ''}{mins} min | {hud.kills} infected killed</div>

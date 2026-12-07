@@ -25,3 +25,16 @@ describe('body and items', () => {
     expect(Number.isFinite(s.player.hp)).toBe(true);
   });
 });
+
+import { loadSave, serialize, SAVE_VERSION } from '../src/sim/state';
+describe('saves', () => {
+  it('round trips, migrates an old version, and returns corrupt text as a backup', () => {
+    const s = fresh();
+    expect(loadSave(serialize(s)).state?.player.x).toBe(s.player.x);
+    const old = JSON.parse(serialize(s)); old.version = 1; delete old.fires; delete old.cond;
+    const m = loadSave(JSON.stringify(old)).state!;
+    expect(m.version).toBe(SAVE_VERSION); expect(m.fires).toEqual([]);
+    expect(loadSave('{not json').backup).toBe('{not json');
+    expect(loadSave(JSON.stringify({ ...JSON.parse(serialize(s)), version: SAVE_VERSION + 5 })).state).toBeNull();
+  });
+});

@@ -176,7 +176,7 @@ export function applyCharacter(s: GameState, ch: Character) {
 export function createState(m: GameMap, seed: number, ch?: Character): GameState {
   const s: GameState = {
     version: SAVE_VERSION, rng: seed, time: 0.1 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
-    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0, wounds: [], infection: 0, skills: newSkills() },
+    player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0, wounds: [], infection: 0, skills: newSkills(), traits: [] },
     inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [], fires: [], crates: [], plots: [], cond: {},
     map: m.id ?? 'town', seeded: {}, looted: {}, carsDone: {}, cullN: 0,
   };
@@ -215,19 +215,33 @@ export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtT
 
 export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [] });
 
-export function deserialize(json: string | null): GameState | null {
-  if (!json) return null;
+/** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
+export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
+  1: (r) => { r.barricades ??= []; r.generators ??= []; r.cars ??= []; },
+  2: (r) => { r.fires ??= []; r.crates ??= []; r.plots ??= []; r.cond ??= {}; },
+};
+
+export type LoadResult = { state: GameState | null; backup?: string };
+/** Load a save. Anything unreadable is returned as `backup` (the raw text) so the caller can keep a copy instead of silently losing it. */
+export function loadSave(json: string | null): LoadResult {
+  if (!json) return { state: null };
   try {
-    const s = JSON.parse(json) as GameState;
-    if (s.version !== SAVE_VERSION || !s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers) || s.dead) return null;
-    s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills();
+    const raw = JSON.parse(json) as Record<string, unknown> & { version?: number };
+    if (typeof raw.version !== 'number' || raw.version > SAVE_VERSION || raw.version < 1) return { state: null, backup: json };
+    for (let v = raw.version; v < SAVE_VERSION; v++) MIGRATIONS[v]?.(raw);
+    raw.version = SAVE_VERSION;
+    const s = raw as unknown as GameState;
+    if (!s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers)) return { state: null, backup: json };
+    if (s.dead) return { state: null };
+    s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills(); s.player.traits ??= [];
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
-    s.barricades ??= []; s.generators ??= []; s.cars ??= []; // saves from before base building
-    for (const z of s.zombies) z.wind ??= 0; // saves from before the lunge windup existed
-    return s;
-  } catch { return null; }
+    s.barricades ??= []; s.generators ??= []; s.cars ??= [];
+    for (const z of s.zombies) z.wind ??= 0;
+    return { state: s };
+  } catch { return { state: null, backup: json }; }
 }
+export const deserialize = (json: string | null): GameState | null => loadSave(json).state;
 
 /** A save can predate a map change (the map is regenerated on load): lift anything standing on a now-blocked tile to the nearest free one. */
 export function repairPositions(s: GameState, m: GameMap): void {
