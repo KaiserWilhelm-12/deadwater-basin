@@ -50,6 +50,11 @@ export function furnishing(b: Building): Furn[] {
     if (b.w >= 8) { put(Math.floor(b.w / 2), b.h - 3, 'register', 0); put(Math.floor(b.w / 2) + 1, b.h - 3, 'counter0', 0); }
     return out;
   }
+  if (kind === 'garage') {
+    for (let lx = 2; lx < b.w - 1; lx++) put(lx, 1, (['workbench', 'metal_shelf', 'tool_chest', 'boxes', 'water_jugs'] as const)[Math.floor(h32(id, lx, 3) * 5)], 0);
+    for (let ly = 2; ly < b.h - 3; ly++) if (h32(id, ly, 4) < 0.7) put(1, ly, (['crate', 'boxes', 'trash_bag_pile', 'metal_shelf'] as const)[Math.floor(h32(id, ly, 6) * 4)], 1);
+    return out;
+  }
   // warehouse, workplace and the rest
   for (let lx = 2; lx < b.w - 2; lx++) put(lx, 1, (['metal_shelf', 'metal_shelf', 'locker', 'crate', 'workbench', 'filing', 'boxes'] as const)[Math.floor(h32(id, lx, 3) * 7)], 0);
   for (let ly = 3; ly < b.h - 3; ly += 1) if (h32(id, ly, 4) < 0.6) put(1, ly, (['crate', 'boxes', 'water_jugs', 'tool_chest', 'metal_shelf', 'cot', 'filing'] as const)[Math.floor(h32(id, ly, 6) * 7)], 1);

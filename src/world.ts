@@ -170,6 +170,11 @@ export class ChunkWorld {
               if (!isWin && !door && hv < 0.42) wallDecor(w, face, x, s.y, k, H, hv / 0.42, sh);
             }
           }
+          if (b && b.kind === 'garage' && ty === b.y + b.h - 1 && !door && tx > b.x && tx < b.x + b.w - 1) { // roll-up door across the front
+            w.poly(facePoly('L', x, s.y, 0.04, 0.96, 0.02 * k, 0.8 * k, H)).fill(0xc2c0b6);
+            for (let q = 1; q < 8; q++) w.poly(facePoly('L', x, s.y, 0.04, 0.96, (0.02 + q * 0.0975) * k, (0.02 + q * 0.0975 + 0.012) * k, H)).fill({ color: 0x000000, alpha: 0.28 });
+            w.poly(facePoly('L', x, s.y, 0.4, 0.6, 0.06 * k, 0.1 * k, H)).fill(0x6a6e70);
+          }
           diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
           if (b) {
             for (const [face, ex, ey] of FACES) {

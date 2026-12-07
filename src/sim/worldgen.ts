@@ -222,6 +222,7 @@ export class RegionWorld implements ChunkSource {
       const dsp = (n: (typeof OUT_NAMES)[number], x: number, y: number) => put(x, y, 'spr', outIdx(n), OUT_SOLID.has(n)), rr = (q: number) => hash(id, q, 210);
       const bx0 = b.x - 1, bx1 = b.x + b.w, by0 = b.y - 1;
       for (let xx = b.x + 1; xx < b.x + b.w - 1; xx += 2) if (Math.abs(xx - dx) > 2 && rr(xx) < 0.5) dsp(rr(xx + 100) < 0.5 ? 'bush' : 'bush_flowers', xx, y1); // foundation planting along the front
+      if (rr(40) < 0.4) dsp('shed', b.x + 1 + Math.floor(rr(41) * (b.w - 3)), by0 - 3 - Math.floor(rr(42) * 2));
       const back = [['grill', 1], ['doghouse', 2], ['trampoline', 3], ['garden_bed', 4], ['wheelbarrow', 5], ['picnic_table', 6], ['propane', 7], ['firewood', 8], ['swing', 9], ['ac_unit', 10], ['tires', 11], ['bin', 12]] as const;
       for (const [n, q] of back) if (rr(q) < 0.32) dsp(n, b.x + 1 + Math.floor(rr(q + 50) * (b.w - 2)), by0 - 1 - Math.floor(rr(q + 70) * 3));
       if (rr(20) < 0.5) dsp('garden_bed', bx0 + 1, by0 - 1);
@@ -260,6 +261,10 @@ export class RegionWorld implements ChunkSource {
           const x0 = bx0 + wx + 3 + k * 17 + Math.floor(r(40 + k) * 2), y0 = row === 0 ? by0 + wy + 4 : by0 + PY - 4 - h;
           if (x0 + w > bx0 + PX - 2) continue;
           tryAdd(x0, y0, w, h, 'house', 'House', r(50 + row * 4 + k));
+          { // an attached garage on the east side when the neighbour leaves room: makes an L-shaped footprint
+            const nxt = k < 3 && r(10 + row * 4 + k + 1) >= 0.14 ? bx0 + wx + 3 + (k + 1) * 17 + Math.floor(r(40 + k + 1) * 2) : bx0 + PX - 2;
+            if (r(90 + row * 4 + k) < 0.5 && x0 + w + 5 + 1 < nxt) tryAdd(x0 + w, y0 + h - 7, 5, 7, 'garage', 'Garage', 0.4);
+          }
         }
       } else if (zone === Z.urban) {
         const SHOPS = ['Corner shop', 'Hardware', 'Pharmacy', 'Diner', 'Salon', 'Laundromat', 'Bakery', 'Pawn shop', 'Offices', 'Apartments'];

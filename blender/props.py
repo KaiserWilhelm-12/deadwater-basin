@@ -508,7 +508,25 @@ def tree_pine_tall():
 def bush(c=0x3a6a3a):
     for x, y, z, r in ((0, 0, 0.35, 0.42), (-0.3, 0.1, 0.3, 0.3), (0.3, -0.05, 0.3, 0.32), (0.05, 0.25, 0.28, 0.3), (-0.1, -0.25, 0.3, 0.28), (0.2, 0.2, 0.55, 0.22)): ball(x, y, z, r, c, sz=0.85); ball(x + 0.05, y - 0.05, z + r * 0.5, r * 0.55, 0x5a8a4a, sz=0.8)
 
-OUTDOOR = [bin_, dumpster, hydrant, cone_, barrel, barrels, bench, sign_stop, sign_street, streetlight, bush, bush_flowers, bush_dry, tree_round, tree_autumn, tree_red, tree_yellow, tree_dead, tree_birch, tree_pine_tall, tires, firewood, propane, ac_unit, shopping_cart, picnic_table, grill, doghouse, trampoline, garden_bed, wheelbarrow, swing, mailbox_, bus_stop, phone_box, vending, generator_, solar, rock_big, log_pile, stump, cardboard_litter, sandbags, fence_gate]
+
+def prism(cx, cy, z0, sx, sy, h, col):
+    """Gable roof: triangular prism, ridge along y."""
+    me = bpy.data.meshes.new('pr'); ob = bpy.data.objects.new('pr', me); bpy.context.scene.collection.objects.link(ob)
+    x0, x1, y0, y1 = cx - sx / 2, cx + sx / 2, cy - sy / 2, cy + sy / 2
+    vs = [(x0, y0, z0), (x1, y0, z0), (cx, y0, z0 + h), (x0, y1, z0), (x1, y1, z0), (cx, y1, z0 + h)]
+    fs = [(0, 2, 1), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5)]
+    me.from_pydata(vs, [], fs); me.update(); ob.data.materials.append(toon(col))
+    for p in me.polygons: p.use_smooth = False
+    P.append(ob); return ob
+def shed():
+    box(0, 0, 0.0, 1.5, 1.3, 1.5, 0x7a4a36, 0.015); box(0, 0, 0.0, 1.56, 1.36, 0.08, 0x4a3828, 0.01)
+    for i in range(1, 8): box(-0.75 + i * 0.19, -0.655, 0.05, 0.012, 0.01, 1.4, 0x5a3a2a, 0.002)
+    box(0, 0, 1.5, 1.7, 1.5, 0.05, 0x3a3a38, 0.01); prism(0, 0, 1.52, 1.7, 1.5, 0.55, 0x4a4a46)
+    box(-0.2, -0.665, 0.08, 0.5, 0.03, 1.25, 0x5a3a2a, 0.01); box(-0.2, -0.685, 0.12, 0.42, 0.01, 1.17, 0x6a4a36, 0.008); box(-0.05, -0.7, 0.62, 0.03, 0.03, 0.18, 0xb8b8b0, 0.004); box(-0.2, -0.69, 0.9, 0.42, 0.012, 0.03, 0x3a2a1e, 0.002)
+    box(0.42, -0.67, 0.75, 0.36, 0.025, 0.38, 0x2a3a46, 0.008); box(0.42, -0.685, 0.75, 0.4, 0.015, 0.04, 0xd8d0c0, 0.004); box(0.42, -0.685, 1.09, 0.4, 0.015, 0.04, 0xd8d0c0, 0.004); box(0.42, -0.685, 0.9, 0.4, 0.012, 0.02, 0xd8d0c0, 0.002)
+    box(0.55, -0.64, 0.0, 0.2, 0.1, 0.12, 0x8a8a82, 0.01); cyl(0.7, -0.75, 0.0, 0.1, 0.24, 0x3a5a44, 8)
+
+OUTDOOR = [shed, bin_, dumpster, hydrant, cone_, barrel, barrels, bench, sign_stop, sign_street, streetlight, bush, bush_flowers, bush_dry, tree_round, tree_autumn, tree_red, tree_yellow, tree_dead, tree_birch, tree_pine_tall, tires, firewood, propane, ac_unit, shopping_cart, picnic_table, grill, doghouse, trampoline, garden_bed, wheelbarrow, swing, mailbox_, bus_stop, phone_box, vending, generator_, solar, rock_big, log_pile, stump, cardboard_litter, sandbags, fence_gate]
 
 def setup():
     sc = bpy.context.scene

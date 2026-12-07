@@ -11,12 +11,12 @@ const METAL = [0x7d8582, 0x6f7a7c, 0x8a8a80];
 const SHINGLE = [0x4a3f3a, 0x6a4636, 0x3e4448, 0x58604a, 0x7a4a36, 0x5a554e, 0x44403c, 0x6e5a48];
 const ROOF_FLAT = [0x4a4a46, 0x55544e, 0x3e403f];
 
-export const PITCHED = new Set(['house', 'cabin', 'farm', 'church']);
+export const PITCHED = new Set(['house', 'cabin', 'farm', 'church', 'garage']);
 export const isPitched = (b: Building) => (b.kind ? PITCHED.has(b.kind) : b.w * b.h < 400);
 const idOf = (b: Building) => Math.abs(b.id ?? b.x * 31 + b.y);
 export function wallColor(b: Building): number {
   const i = idOf(b), k = b.kind;
-  if (k === 'house' || k === 'cabin' || k === 'farm' || k === undefined) return SIDING[i % SIDING.length];
+  if (k === 'house' || k === 'cabin' || k === 'farm' || k === 'garage' || k === undefined) return SIDING[i % SIDING.length];
   if (k === 'shop' || k === 'grocery' || k === 'pharmacy' || k === 'diner' || k === 'hardware' || k === 'library') return hash2(i, 4) < 0.55 ? BRICK[i % BRICK.length] : COMMERCIAL[i % COMMERCIAL.length];
   if (k === 'warehouse' || k === 'depot') return METAL[i % METAL.length];
   return COMMERCIAL[i % COMMERCIAL.length];
