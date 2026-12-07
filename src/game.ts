@@ -8,6 +8,7 @@ import type { RegionData } from './sim/region';
 import { RegionWorld } from './sim/worldgen';
 import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
+import { inSafehouse } from './sim/base';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
 import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
 import { powerOn } from './sim/utilities';
@@ -173,6 +174,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       else if (e.t === 'hit') sfx.hit();
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
+      else if (e.t === 'smash') { sfx.windowSmash(); }
       else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
       if (e.t === 'loot') {
         sfx.loot();
@@ -294,7 +296,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       hudAcc = 0;
       onHud({
         hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
-        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '', creating,
+        dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y) + (inSafehouse(s, map) ? ' · Safehouse' : ''), attribution: map.attribution ?? '', creating,
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,

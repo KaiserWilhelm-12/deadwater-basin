@@ -3,11 +3,12 @@ import { zombieVsBarricade } from './base';
 import { woundFromHit } from './body';
 import { FX, hasTrait } from './skills';
 import { TUNING } from './items';
-import { GameMap, isBlocked, moveWithCollision } from './map';
+import { GameMap, isBlocked, moveWithCollision, setTile, Tile, tileAt } from './map';
 import { findPath, losClear, walkClear } from './path';
 import { GAIT_NOISE, gaitOf } from './gait';
 import { rand, randRange } from './rng';
 import { GameEvent, GameState, Zombie } from './state';
+import type { Vec } from './iso';
 
 const isNight = (t: number) => { const p = (t % TUNING.dayLength) / TUNING.dayLength; return p > 0.65; };
 export const sightRange = (t: number) => (isNight(t) ? TUNING.sightNight : TUNING.sightDay);
@@ -48,6 +49,16 @@ export function separation(s: GameState, z: Zombie, px: number, py: number, spee
   for (const o of s.zombies) if (o !== z) push(z.x - o.x, z.y - o.y, 0.7, 1.6);
   push(z.x - px, z.y - py, 0.55, 1.6);
   return { x: sx, y: sy };
+}
+
+function nearestWindow(m: GameMap, x: number, y: number, r: number): Vec | null {
+  let best: Vec | null = null, bd = r;
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    const tx = Math.floor(x) + dx, ty = Math.floor(y) + dy;
+    if (tileAt(m, tx, ty) !== Tile.Window) continue;
+    const d = Math.hypot(tx + 0.5 - x, ty + 0.5 - y); if (d < bd) { bd = d; best = { x: tx, y: ty }; }
+  }
+  return best;
 }
 
 export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, moveMag: number, ev: GameEvent[]) {
@@ -96,10 +107,14 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     if (z.repathT <= 0 || (z.path.length === 0 && !z.noPath)) {
       const found = findPath(m, z.x, z.y, z.tx, z.ty);
       z.path = found ?? []; z.noPath = !found;
+      if (!found && z.mode !== 'idle' && !z.win) z.win = nearestWindow(m, z.x, z.y, 10);
       z.repathT = found ? 0.5 + rand(s) * 0.4 : 1.2 + rand(s) * 0.6; // walled off (barricade): do not re-run a failing search every tick
     }
     while (z.path.length && Math.hypot(z.path[0].x - z.x, z.path[0].y - z.y) < 0.35) z.path.shift();
     if (z.path.length) { gx = z.path[0].x; gy = z.path[0].y; }
+    else if (z.mode !== 'idle' && z.win && tileAt(m, z.win.x, z.win.y) === Tile.Window) { // walled in: go for a window and break it
+      gx = z.win.x + 0.5; gy = z.win.y + 0.5;
+    }
     else if (z.mode === 'chase' && s.barricades.length) { // walled off: go and break the nearest barricade
       let bd = 25; for (const b of s.barricades) { const d2 = Math.hypot(b.x - z.x, b.y - z.y); if (d2 < bd) { bd = d2; gx = b.x; gy = b.y; } }
     }
@@ -111,7 +126,17 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   dx += sep.x * dt; dy += sep.y * dt;
   const mv = Math.hypot(dx, dy), cap = speed * dt * 1.25; if (mv > cap) { dx *= cap / mv; dy *= cap / mv; }
   const n = moveWithCollision(m, z.x, z.y, dx, dy, 0.28);
+  const moved = Math.hypot(n.x - z.x, n.y - z.y);
+  z.stuck = moved < speed * dt * 0.2 ? (z.stuck ?? 0) + dt : 0;   // pressed against something it cannot walk through: a window?
+  if (z.stuck > 1 && z.mode !== 'idle' && !z.win) z.win = nearestWindow(m, z.x, z.y, 2);
   z.fx = vx / vl; z.fy = vy / vl; z.x = n.x; z.y = n.y;
+  if (z.win && z.mode !== 'idle') {
+    if (tileAt(m, z.win.x, z.win.y) !== Tile.Window) z.win = null;
+    else if (Math.hypot(z.win.x + 0.5 - z.x, z.win.y + 0.5 - z.y) < 1.4) {
+      z.smash = (z.smash ?? 0) + dt;
+      if (z.smash >= TUNING.zombieWindowSecs) { const wx = z.win.x + 0.5, wy = z.win.y + 0.5; setTile(m, z.win.x, z.win.y, Tile.Floor); s.noises.push({ x: wx, y: wy, r: TUNING.windowNoise, t: 1 }); ev.push({ t: 'smash', x: wx, y: wy }); z.win = null; z.smash = 0; z.noPath = false; z.repathT = 0; z.stuck = 0; }
+    }
+  }
   zombieVsBarricade(s, z, dt);
   attack(s, z, Math.hypot(p.x - z.x, p.y - z.y), ev);
 }

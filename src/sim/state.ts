@@ -18,6 +18,8 @@ export interface Zombie {
   path: Vec[]; fx: number; fy: number;
   /** The last path search found no route (walled off); retries wait for `repathT`. */
   noPath?: boolean;
+  /** A window it is trying to break to reach the player, and how long it has been hitting it. */
+  win?: Vec | null; smash?: number; stuck?: number;
 }
 export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>>; /** Index into FN when this is a piece of furniture (fridge, dresser ...) rather than a loose crate. */ f?: number }
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
@@ -58,6 +60,7 @@ export interface GameState {
   /** Region maps: id of the map this save belongs to, and the chunks already populated (containers, infected, cars are made when the player first nears a chunk). */
   map: string; seeded: Record<string, 1>;
   /** Ids of crates already emptied, cars already placed per chunk, and the player's tile edits (barricades, walls) from the lazy world. */
+  /** A claimed building (its north-west tile): resting behind a barricaded door there heals. */ safehouse?: { x: number; y: number };
   looted?: Record<string, 1>; carsDone: Record<string, 1>; edits?: Record<number, number[]>;
   /** Chunks the player has been close to (the regional map shows only these). */
   seen?: Record<string, 1>;
@@ -74,6 +77,7 @@ export type GameEvent =
   | { t: 'alert'; x: number; y: number }
   | { t: 'shot'; x0: number; y0: number; x1: number; y1: number }
   | { t: 'msg'; text: string }
+  | { t: 'smash'; x: number; y: number }
   | { t: 'death' };
 
 export const SAVE_VERSION = 4;

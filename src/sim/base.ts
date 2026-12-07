@@ -6,6 +6,21 @@ import { FX } from './skills';
 import { tap, tapAction } from './utilities';
 import { fish, forage, xpGain, homeAction, homeInteract, placeHome, wildAction } from './homestead';
 
+/** The player's claimed building, if they stand inside it and one of its doors is barricaded. */
+export function inSafehouse(s: GameState, m: GameMap): boolean {
+  const sh = s.safehouse; if (!sh) return false;
+  const b = buildingAtTile(m, Math.floor(s.player.x), Math.floor(s.player.y)); if (!b || b.x !== sh.x || b.y !== sh.y) return false;
+  return s.barricades.some((q) => q.door && q.x >= b.x - 1 && q.x <= b.x + b.w + 1 && q.y >= b.y - 1 && q.y <= b.y + b.h + 1);
+}
+/** A building the player could claim from where they stand: inside it, a barricaded door, no infected inside. */
+function claimable(s: GameState, m: GameMap) {
+  const p = s.player, b = buildingAtTile(m, Math.floor(p.x), Math.floor(p.y)); if (!b || p.driving) return null;
+  if (s.safehouse && s.safehouse.x === b.x && s.safehouse.y === b.y) return null;
+  if (!s.barricades.some((q) => q.door && q.x >= b.x - 1 && q.x <= b.x + b.w + 1 && q.y >= b.y - 1 && q.y <= b.y + b.h + 1)) return null;
+  if (s.zombies.some((z) => Math.floor(z.x) >= b.x && Math.floor(z.x) < b.x + b.w && Math.floor(z.y) >= b.y && Math.floor(z.y) < b.y + b.h)) return null;
+  return b;
+}
+
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot(a.x - bx, a.y - by);
 const msg = (text: string): GameEvent => ({ t: 'msg', text });
@@ -132,6 +147,8 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.doorHp, door: true });
     setTile(m, d.tx, d.ty, Tile.Obstacle); ev.push(msg('Door closed')); return true;
   }
+  const cb = claimable(s, m);
+  if (cb) { s.safehouse = { x: cb.x, y: cb.y }; ev.push(msg('Safehouse claimed. Rest behind the barricade to recover')); return true; }
   return false;
 }
 
@@ -169,6 +186,7 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   if (bar) return bar.door ? 'OPEN' : bar.wall ? 'DISMANTLE' : 'REMOVE';
   if (m && doorNear(s, m)) return 'CLOSE';
   if (m && windowNear(s, m)) return 'SMASH';
+  if (m && claimable(s, m)) return 'CLAIM';
   return m ? tapAction(s, m) ?? wildAction(s, m) : null;
 }
 

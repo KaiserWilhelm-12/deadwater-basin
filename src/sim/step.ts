@@ -4,7 +4,7 @@ import { attackMult, moveMult, tickBody, treat } from './body';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
-import { interactBase, tickBase, useWorldItem } from './base';
+import { inSafehouse, interactBase, tickBase, useWorldItem } from './base';
 import { tickHome } from './homestead';
 import { coldMult, tickWeather } from './weather';
 import { tickUtilities } from './utilities';
@@ -187,6 +187,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.hunger = Math.max(0, p.hunger - (dt * 100 * appetite) / TUNING.hungerSecs);
   p.thirst = Math.max(0, p.thirst - (dt * 100 * appetite) / TUNING.thirstSecs);
   tickBody(s, dt, ev);
+  if (inSafehouse(s, m) && p.hunger > 10 && p.thirst > 10 && !s.dead) p.hp = Math.min(TUNING.playerMaxHp, p.hp + TUNING.safehouseRegen * dt);
   if (p.hunger <= 0 || p.thirst <= 0) p.hp -= TUNING.starveDps * dt;
 
   if (m.id) {
