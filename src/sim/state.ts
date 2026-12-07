@@ -1,5 +1,6 @@
 import { ItemId, LOOT_BY_KIND, LOOT_TABLE, TUNING, WeaponId } from './items';
 import { newSkills, PROFESSIONS, Skills, validTraits } from './skills';
+import { furnishing, FN } from './furniture';
 import { Appearance, fullName, sanitizeAppearance } from './appearance';
 import type { Wound } from './body';
 import { buildingAtTile, GameMap, isBlocked, nearestFree, Tile, tileAt } from './map';
@@ -18,7 +19,7 @@ export interface Zombie {
   /** The last path search found no route (walled off); retries wait for `repathT`. */
   noPath?: boolean;
 }
-export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>> }
+export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>>; /** Index into FN when this is a piece of furniture (fridge, dresser ...) rather than a loose crate. */ f?: number }
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
 export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean; /** A wall the player built; `under` is the tile to restore when it comes down. */ wall?: boolean; under?: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
@@ -116,6 +117,7 @@ const DENSITY: Record<number, number> = { 0: 0.25, 1: 3.7, 2: 1.5, 3: 1, 4: 0.15
 const cullAt = 320;
 
 /** Populate one 64-tile chunk the first time the player comes near: loot in its buildings (stable ids, so a looted crate stays looted), infected, one parked car. */
+const SEARCHABLE = new Set<string>(['wardrobe', 'dresser', 'nightstand', 'fridge', 'counter0', 'counter1', 'counter2', 'sink_counter', 'locker', 'metal_shelf', 'goods_shelf', 'filing', 'tool_chest', 'workbench', 'bookshelf', 'desk', 'vanity']);
 export function seedChunk(s: GameState, m: GameMap, cx: number, cy: number) {
   const world = m.src as unknown as RegionWorld | undefined;
   if (!world || cx < 0 || cy < 0 || cx >= CPR || cy >= CPR) return;
@@ -124,8 +126,15 @@ export function seedChunk(s: GameState, m: GameMap, cx: number, cy: number) {
   s.seeded[key] = 1;
   const chunk = world.get(cx, cy), local = { rng: Math.imul(key + 1, 2654435761) ^ 0x5bd1e995 }; // loot is a function of the place, not of when you arrive
   for (const b of chunk.own) {
-    const n = b.kind === 'house' || b.kind === 'cabin' || b.kind === 'farm' ? randInt(local, 3, 5) : Math.max(4, Math.min(24, Math.round((b.w * b.h) / 60)));
+    const n0 = b.kind === 'house' || b.kind === 'cabin' || b.kind === 'farm' ? randInt(local, 3, 5) : Math.max(4, Math.min(24, Math.round((b.w * b.h) / 60)));
     const used = new Set<number>();
+    let fk = 0;   // furniture is searchable: fridges, dressers, lockers ... hold loot at their own tile
+    for (const f of furnishing(b)) {
+      if (f.rug || !SEARCHABLE.has(FN[f.type]) || fk >= 4 || rand(local) > 0.55) continue;
+      const id = 2e9 + (b.id ?? 0) * 64 + fk++; if (s.containers.some((c) => c.id === id)) continue;
+      const items = rollLoot(local, b.kind); s.containers.push({ id, x: f.x + 0.5, y: f.y + 0.5, looted: !!s.looted?.[id], items: s.looted?.[id] ? {} : items, f: f.type });
+    }
+    const n = Math.max(1, n0 - fk);
     for (let k = 0; k < n * 3 && used.size < n; k++) {
       const x = b.x + randInt(local, 1, b.w - 2), y = b.y + randInt(local, 1, b.h - 2), slot = used.size;
       if (tileAt(m, x, y) !== Tile.Floor || used.has(y * 4096 + x)) continue;

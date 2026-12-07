@@ -47,14 +47,17 @@ export class EntityLayer {
       let g = this.cs.get(c.id);
       if (!g) {
         g = new Graphics();
-        g.poly([0, -10, 14, -3, 0, 4, -14, -3]).fill(0xa5803f);
-        g.poly([-14, -3, 0, 4, 0, 14, -14, 7]).fill(0x7a5c2a);
-        g.poly([14, -3, 0, 4, 0, 14, 14, 7]).fill(0x5d4420);
+        if (c.f !== undefined) g.poly([0, -34, 5, -28, 0, -22, -5, -28]).fill(0xf2e6b8).stroke({ width: 1, color: 0x2a2418 });   // furniture: a small marker over the piece, the sprite itself is the world prop
+        else {
+          g.poly([0, -10, 14, -3, 0, 4, -14, -3]).fill(0xa5803f);
+          g.poly([-14, -3, 0, 4, 0, 14, -14, 7]).fill(0x7a5c2a);
+          g.poly([14, -3, 0, 4, 0, 14, 14, 7]).fill(0x5d4420);
+        }
         this.objects.addChild(g); this.cs.set(c.id, g);
       }
       const sp = worldToScreen(c.x, c.y);
       g.position.set(sp.x, sp.y); g.zIndex = c.x + c.y;
-      g.alpha = c.looted ? 0.35 : 1;
+      g.alpha = c.looted ? (c.f !== undefined ? 0 : 0.35) : 1;
       g.tint = near === c.id ? 0xffffaa : 0xffffff;
       g.visible = !hidden(c.x, c.y);
     }
