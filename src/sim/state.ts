@@ -49,6 +49,7 @@ export interface GameState {
   containers: Container[]; zombies: Zombie[]; noises: Noise[];
   barricades: Barricade[]; generators: Generator[]; cars: Car[];
   /** Whether the mains power and water have already been announced as failed. */ util?: { power: boolean; water: boolean };
+  npcs?: import('./npc').Npc[]; npcSectors?: Record<number, 1>;
   fires: Fire[]; crates: Crate[]; plots: Plot[];
   /** Weapon condition 0..1 by id. */
   cond: Partial<Record<string, number>>;
@@ -73,7 +74,7 @@ export type GameEvent =
   | { t: 'msg'; text: string }
   | { t: 'death' };
 
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 export const START = { x: 8.5, y: 9.5 };
 
 function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
@@ -220,6 +221,7 @@ export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises
 /** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
 export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
   1: (r) => { r.barricades ??= []; r.generators ??= []; r.cars ??= []; },
+  3: (r) => { r.npcs ??= []; r.npcSectors ??= {}; },
   2: (r) => { r.fires ??= []; r.crates ??= []; r.plots ??= []; r.cond ??= {}; },
 };
 

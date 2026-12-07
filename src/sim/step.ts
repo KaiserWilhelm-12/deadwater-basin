@@ -1,3 +1,4 @@
+import { seedNpcs, tickNpcs } from './npc';
 import { ITEM_NAMES, ITEMS, ItemId, speedFor, TUNING, WEAPONS, WeaponId } from './items';
 import { attackMult, moveMult, tickBody, treat } from './body';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
@@ -164,7 +165,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.hurtT = Math.max(0, p.hurtT - dt);
 
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
-  tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev);
+  tickNpcs(s, m, dt, ev); tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev);
   const driving = tickBase(s, m, input.mx, input.my, dt, ev);
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;
@@ -191,7 +192,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   if (m.id) {
     s.seedT = (s.seedT ?? 0) - dt;
     if (s.seedT <= 0) {
-      s.seedT = 0.5; seedAround(s, m);
+      s.seedT = 0.5; seedAround(s, m); seedNpcs(s, m);
       if (++s.cullN >= 10) { s.cullN = 0; cullFar(s); }
       const cpr = m.size >> 5, pcx = Math.floor(p.x / 32), pcy = Math.floor(p.y / 32), seen = (s.seen ??= {}); // map fog: 32-tile cells within ~100 m
       for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (pcx + dx >= 0 && pcy + dy >= 0 && pcx + dx < cpr && pcy + dy < cpr) seen[(pcy + dy) * cpr + pcx + dx] = 1;

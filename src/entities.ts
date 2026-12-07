@@ -1,7 +1,7 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import { Animator } from './anim/driver';
-import { zombieLook, isCrawler } from './anim/look';
-import { Figure, makeFigure } from './anim/sprites';
+import { zombieLook, isCrawler, SURVIVORS } from './anim/look';
+import { Figure, loadCharAtlases, makeFigure, survivorAtlases } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
 import { Building, insideBuilding } from './sim/map';
@@ -20,6 +20,8 @@ export class EntityLayer {
   private corpses: Corpse[] = [];
   private cs = new Map<number, Graphics>();
   private fx: { g: Graphics; t: number }[] = [];
+  private npcs = new Map<number, { puppet: Figure; anim: Animator; lx: number; ly: number; fx: number; fy: number; tag: Text }>();
+  private npcLoading = new Set<number>();
 
   constructor(private objects: Container) {}
 
@@ -28,6 +30,8 @@ export class EntityLayer {
     for (const z of this.zs.values()) z.puppet.destroy();
     for (const c of this.corpses) c.puppet.destroy();
     for (const g of this.cs.values()) g.destroy();
+    for (const n of this.npcs.values()) n.puppet.destroy();
+    this.npcs.clear(); this.npcLoading.clear();
     this.zs.clear(); this.corpses = []; this.cs.clear();
   }
 
@@ -109,6 +113,35 @@ export class EntityLayer {
     }
     this.corpses = this.corpses.filter((c) => (c.age < CORPSE_FADE_AT + 3 ? true : (c.puppet.destroy(), false)));
 
+    // other survivors
+    const nl = new Set<number>();
+    for (const n of s.npcs ?? []) {
+      if (Math.abs(n.x - px) > SHOW_RADIUS || Math.abs(n.y - py) > SHOW_RADIUS) continue;
+      nl.add(n.id);
+      let e = this.npcs.get(n.id);
+      if (!e) {
+        if (this.npcLoading.has(n.id)) continue;
+        this.npcLoading.add(n.id);
+        const look = SURVIVORS[n.look] ?? SURVIVORS[0];
+        void loadCharAtlases(survivorAtlases(look)).then(() => {
+          this.npcLoading.delete(n.id);
+          const puppet = makeFigure(look), tag = new Text({ text: n.name, style: { fontFamily: 'monospace', fontSize: 11, fill: 0xf2e6b8, stroke: { color: 0x000000, width: 3 } } });
+          tag.anchor.set(0.5, 1); tag.position.set(0, -100 * look.height); puppet.container.addChild(tag);
+          this.objects.addChild(puppet.container);
+          this.npcs.set(n.id, { puppet, anim: new Animator('player'), lx: n.x, ly: n.y, fx: n.fx, fy: n.fy, tag });
+        });
+        continue;
+      }
+      const rp = ip.at(`n${n.id}`, n), sp = worldToScreen(rp.x, rp.y);
+      e.puppet.container.position.set(sp.x, sp.y); e.puppet.container.zIndex = rp.x + rp.y;
+      e.puppet.container.visible = !hidden(n.x, n.y);
+      e.tag.text = n.ally ? `${n.name} (ally)` : n.name;
+      const moved = Math.hypot(rp.x - e.lx, rp.y - e.ly);
+      if (n.fx || n.fy) { e.fx = n.fx; e.fy = n.fy; }
+      e.puppet.update(e.anim.update(dt, { moved: moved < 1 ? moved : 0, fx: e.fx, fy: e.fy, weapon: n.ally ? 'bat' : 'none', dead: false }), e.fx, e.fy);
+      e.lx = rp.x; e.ly = rp.y;
+    }
+    for (const [id, e] of this.npcs) if (!nl.has(id)) { this.npcs.delete(id); e.puppet.destroy(); }
     for (const f of this.fx) { f.t -= dt; f.g.alpha = Math.max(0, f.t / 0.1); }
     this.fx = this.fx.filter((f) => (f.t > 0 ? true : (f.g.destroy(), false)));
   }

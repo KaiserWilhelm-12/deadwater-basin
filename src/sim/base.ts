@@ -1,3 +1,4 @@
+import { npcContext, npcInteract } from './npc';
 import { ItemId, TUNING } from './items';
 import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
@@ -98,6 +99,7 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'w
 export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean {
   const p = s.player;
   if (p.driving) { exitCar(s, m, ev); return true; }
+  if (npcInteract(s, ev)) return true;
   const car = nearest(s.cars, p.x, p.y, 1.7);
   if (car) {
     if (car.fuel <= 0) { ev.push(msg('Out of fuel')); return true; }
@@ -158,6 +160,7 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   const p = s.player;
   if (p.driving) return 'EXIT CAR';
   if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
+  const nc = npcContext(s); if (nc) return nc;
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) return g.on ? 'STOP' : 'START';
   const home = homeAction(s);
