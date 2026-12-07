@@ -103,11 +103,17 @@ export function tickHome(s: GameState, dt: number, ev: GameEvent[]) {
   }
 }
 
-/** Store (n>0) or take (n<0) items between the pack and a crate. */
-export function crateNear(s: GameState) { return nearest(s.crates, s.player.x, s.player.y, 1.8); }
-export function crateMove(s: GameState, crateId: number, id: ItemId, toCrate: boolean): void {
-  const c = s.crates.find((k) => k.id === crateId); if (!c) return;
-  const from = toCrate ? s.inv : c.items, to = toCrate ? c.items : s.inv;
+/** Storage within reach: a crate, or the boot of a parked car. Both share one id space. */
+export function crateNear(s: GameState): { id: number; items: Partial<Record<ItemId, number>>; kind: 'crate' | 'trunk' } | null {
+  const p = s.player;
+  const c = nearest(s.crates, p.x, p.y, 1.8);
+  if (c) return { id: c.id, items: c.items, kind: 'crate' };
+  if (!p.driving) { const car = nearest(s.cars, p.x, p.y, 2.4); if (car) return { id: car.id, items: (car.trunk ??= {}), kind: 'trunk' }; }
+  return null;
+}
+export function crateMove(s: GameState, id0: number, id: ItemId, toCrate: boolean): void {
+  const store = (s.crates.find((k) => k.id === id0)?.items) ?? s.cars.find((k) => k.id === id0)?.trunk; if (!store) return;
+  const from = toCrate ? s.inv : store, to = toCrate ? store : s.inv;
   if ((from[id] ?? 0) <= 0) return;
   from[id] = (from[id] ?? 0) - 1; if (from[id] === 0) delete from[id];
   to[id] = (to[id] ?? 0) + 1;

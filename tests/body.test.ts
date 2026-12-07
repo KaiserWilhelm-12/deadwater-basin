@@ -123,3 +123,22 @@ describe('construction', () => {
     expect(map.tiles[Math.floor(w.y) * map.size + Math.floor(w.x)]).not.toBe(Tile.Obstacle);
   });
 });
+
+import { powerOn, waterOn, tickUtilities } from '../src/sim/utilities';
+import { crateNear, crateMove } from '../src/sim/homestead';
+describe('vehicles and utilities', () => {
+  it('a repair kit restores a damaged car, and the trunk stores items', () => {
+    const s = fresh(); const car: import('../src/sim/state').Car = { id: 77, x: 9.5, y: 9.5, fx: 1, fy: 0, fuel: 100, speed: 0, noiseT: 0, hp: 20 };
+    s.cars.push(car); s.player.x = 9.5; s.player.y = 11; s.inv.repair = 1;
+    useItem(s, 'repair', map);
+    expect(car.hp).toBeGreaterThan(50); expect(s.inv.repair).toBe(0);
+    s.inv.canned = 2; const c = crateNear(s)!; expect(c.kind).toBe('trunk');
+    crateMove(s, c.id, 'canned', true);
+    expect(car.trunk?.canned).toBe(1); expect(s.inv.canned).toBe(1);
+  });
+  it('the grid fails on schedule and is announced once', () => {
+    const s = fresh(); expect(powerOn(s)).toBe(true);
+    s.time = 5 * 2880; const ev: { t: string }[] = []; tickUtilities(s, ev as never); tickUtilities(s, ev as never);
+    expect(powerOn(s)).toBe(false); expect(waterOn(s)).toBe(true); expect(ev.length).toBe(1);
+  });
+});

@@ -109,7 +109,7 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
           </div>)}
         {hud.crate && (
           <div style={{ border: '1px solid #8bc34a', borderRadius: 8, padding: 8, marginBottom: 10 }}>
-            <div style={{ fontWeight: 'bold', marginBottom: 4 }}>Storage crate</div>
+            <div style={{ fontWeight: 'bold', marginBottom: 4 }}>{hud.crate.kind === 'trunk' ? 'Car trunk' : 'Storage crate'}</div>
             {!Object.keys(hud.crate.items).length && <div style={{ opacity: 0.7 }}>Empty. Use Store on pack items below.</div>}
             {(Object.entries(hud.crate.items) as [ItemId, number][]).map(([id, n]) => (
               <div key={id} style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}><span style={{ flex: 1 }}>{ITEM_NAMES[id]} x{n}</span><button style={small} onClick={() => ctl().crateMove(id, false)}>Take 1</button></div>
@@ -126,7 +126,7 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
                 <span style={{ flex: 1 }}>{d.name} x{hud.inv[id]} <span style={{ opacity: 0.6 }}>({(d.w * (hud.inv[id] ?? 0)).toFixed(1)} kg{c !== undefined ? `, ${Math.round(c * 100)}% condition` : ''})</span></span>
                 {d.cat === 'weapon' && <button style={{ ...small, borderColor: hud.weapon === id ? '#e6c24a' : '#6c8a7a' }} onClick={() => ctl().equip(id as WeaponId)}>{hud.weapon === id ? 'Equipped' : 'Equip'}</button>}
                 {(d.cat === 'food' || d.cat === 'drink' || d.cat === 'medical') && <button style={small} onClick={() => ctl().use(id)}>{d.cat === 'medical' ? 'Treat' : d.cat === 'drink' ? 'Drink' : 'Eat'}</button>}
-                {(d.cat === 'placeable' || d.cat === 'seed' || id === 'fuel') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
+                {(d.cat === 'placeable' || d.cat === 'seed' || id === 'fuel' || id === 'repair') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
                 {hud.crate && <button style={small} onClick={() => ctl().crateMove(id, true)}>Store 1</button>}
                                 <button style={small} onClick={() => ctl().drop(id)}>Drop</button>
               </div>);
@@ -205,7 +205,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <Bar label="Food" v={hud.hunger} color="#c79a3a" />
         <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
         {hud.warmth < 95 && <Bar label="Warmth" v={hud.warmth} color="#c77a3a" />}
-        <div>Day {hud.day} {hud.season} {hud.sky} {hud.temp}C {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
+        <div>Day {hud.day} {hud.season} {hud.sky} {hud.temp}C{hud.grid ? '' : ' | grid down'} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
         {hud.place && <div style={{ color: '#f2e6b8' }}>{hud.place}</div>}
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
         <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>

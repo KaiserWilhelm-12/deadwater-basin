@@ -31,6 +31,9 @@ export class Atmosphere {
   private streaks: { x: number; y: number; l: number; v: number }[] = [];
   private fogPuffs: { s: Sprite; vx: number }[] = [];
   private t = 0;
+  private gridOn = true;
+  /** Mains power: street lamps and lit windows go dark when it fails. */
+  setGrid(on: boolean) { if (on === this.gridOn) return; this.gridOn = on; for (const l of this.chunkGlows.values()) for (const g of l) g.visible = on; }
   private pk = 0; private snow = false; private want = 0;
   /** Weather from the sim: 0..1 intensity and whether it is snow. Eased in `update` so changes fade rather than pop. */
   setWeather(k: number, snow: boolean) { this.want = k; this.snow = snow; }
@@ -64,6 +67,7 @@ export class Atmosphere {
       const g = new Sprite(this.glowTex); g.anchor.set(0.5); g.tint = PAL.windowLit; g.blendMode = 'add'; g.position.set(w.x, w.y); g.scale.set(0.55);
       this.lights.addChild(g); out.push(g);
     }
+    if (!this.gridOn) for (const g of out) g.visible = false;
     this.chunkGlows.set(key, out); this.chunkPuddles.set(key, c.puddles);
   }
   removeChunk(key: number) {

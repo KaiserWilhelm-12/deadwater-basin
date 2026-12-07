@@ -2,6 +2,7 @@ import { ItemId, TUNING } from './items';
 import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
 import { FX } from './skills';
+import { tap, tapAction } from './utilities';
 import { fish, forage, xpGain, homeAction, homeInteract, placeHome, wildAction } from './homestead';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -41,8 +42,15 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
 };
 
 /** Kit, generator and fuel are "used" by placing them in the world. */
-export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
+export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
   const p = s.player;
+  if (id === 'repair') {
+    const c = nearest(s.cars, p.x, p.y, 2.4);
+    if (!c) return [msg('Stand next to a car to repair it')];
+    if ((c.hp ?? 100) >= 99) return [msg('It is in good shape')];
+    s.inv.repair = have(s, 'repair') - 1; c.hp = Math.min(100, (c.hp ?? 100) + 45 * FX.repairMul(p.skills.mechanics.lvl));
+    const ev: GameEvent[] = [msg(`Car repaired (${Math.round(c.hp)}%)`)]; xpGain(s, 'mechanics', 10, ev); return ev;
+  }
   if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return placeHome(s, m, id);
   if (s.dead || have(s, id) <= 0 || p.driving) return [];
   const take = () => { s.inv[id] = have(s, id) - 1; };
@@ -90,6 +98,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   const car = nearest(s.cars, p.x, p.y, 1.7);
   if (car) {
     if (car.fuel <= 0) { ev.push(msg('Out of fuel')); return true; }
+    if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. Use a repair kit on it')); return true; }
     p.driving = car.id; p.x = car.x; p.y = car.y; ev.push(msg('Driving. Tap the action button to get out')); return true;
   }
   const g = nearest(s.generators, p.x, p.y, 1.4);
@@ -154,7 +163,7 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   if (bar) return bar.door ? 'OPEN' : bar.wall ? 'DISMANTLE' : 'REMOVE';
   if (m && doorNear(s, m)) return 'CLOSE';
   if (m && windowNear(s, m)) return 'SMASH';
-  return m ? wildAction(s, m) : null;
+  return m ? tapAction(s, m) ?? wildAction(s, m) : null;
 }
 
 function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {
@@ -176,10 +185,11 @@ function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, 
   if (!car) { p.driving = 0; return; }
   const mag = Math.min(1, Math.hypot(mx, my));
   if (mag > 0.05) { car.fx = mx / mag; car.fy = my / mag; }
-  const want = mag * TUNING.carSpeed;
+  const cond = (car.hp ??= 100);
+  const want = mag * TUNING.carSpeed * (0.45 + 0.55 * (cond / 100)); // a battered car is slow
   car.speed += (want - car.speed) * Math.min(1, dt * 3); // gentle accel / brake
   const n = moveWithCollision(m, car.x, car.y, car.fx * car.speed * dt, car.fy * car.speed * dt, TUNING.carRadius);
-  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) car.speed *= 0.5; // scraping a wall
+  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) { if (car.speed > 4) { car.hp = Math.max(0, cond - car.speed * dt * 2.2); s.noises.push({ x: car.x, y: car.y, r: 25, t: 0.6 }); } car.speed *= 0.5; } // scraping a wall: a hard hit damages it
   car.x = n.x; car.y = n.y; p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy;
   if (car.speed > 0.4) {
     car.fuel -= TUNING.carBurn * dt; car.noiseT -= dt;
@@ -187,9 +197,11 @@ function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, 
   }
   if (car.speed >= TUNING.carHitSpeed)
     for (const z of [...s.zombies]) if (dist(z, car.x, car.y) < 0.95) {
+      car.hp = Math.max(0, (car.hp ?? 100) - 1.2);
       s.zombies = s.zombies.filter((o) => o !== z); s.kills++; ev.push({ t: 'hit', x: z.x, y: z.y }, { t: 'kill', x: z.x, y: z.y });
     }
   if (car.fuel <= 0) { car.fuel = 0; ev.push(msg('Out of fuel')); exitCar(s, m, ev); }
+  else if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. A repair kit might bring it back')); exitCar(s, m, ev); }
 }
 
 /** Per-tick base systems: driving, generators, broken barricades. Returns true while the player is driving (so step skips walking). */

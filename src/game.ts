@@ -10,6 +10,7 @@ import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
 import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
+import { powerOn } from './sim/utilities';
 import { airTemp, precip, skyAt } from './sim/weather';
 import { crateMove, crateNear, dayOf, nearFire, SEASONS, seasonOf } from './sim/homestead';
 import { isBleeding, PART_NAMES, WOUND_DEF } from './sim/body';
@@ -38,7 +39,7 @@ export interface Hud {
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
-  crate: { id: number; items: Partial<Record<ItemId, number>> } | null; nearFire: boolean; sky: string; temp: number; warmth: number; season: string; day28: number;
+  crate: { id: number; items: Partial<Record<ItemId, number>>; kind: string } | null; grid: boolean; nearFire: boolean; sky: string; temp: number; warmth: number; season: string; day28: number;
 }
 export interface MapInfo {
   img: HTMLCanvasElement; size: number; places: { kind: string; name: string; x: number; y: number }[];
@@ -249,6 +250,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const dk = darkness(s);
     night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
     if (dk > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x070d22, alpha: dk * 0.62 });
+    atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
     sfx.setNight(dk);
@@ -272,7 +274,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y), attribution: map.attribution ?? '', creating,
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
-        crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
+        crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
         container: (() => { const c = containerNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
     }

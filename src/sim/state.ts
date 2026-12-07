@@ -21,7 +21,7 @@ export interface Container { id: number; x: number; y: number; looted: boolean; 
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
 export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean; /** A wall the player built; `under` is the tile to restore when it comes down. */ wall?: boolean; under?: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
-export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number }
+export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number; /** Condition 0..100 (default 100) and the boot contents. */ hp?: number; trunk?: Partial<Record<ItemId, number>> }
 export interface Fire { id: number; x: number; y: number; fuel: number; lit: boolean }
 /** Player storage: a crate the player placed; items stay in it. */
 export interface Crate { id: number; x: number; y: number; items: Partial<Record<ItemId, number>> }
@@ -48,6 +48,7 @@ export interface GameState {
   player: Player; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
   containers: Container[]; zombies: Zombie[]; noises: Noise[];
   barricades: Barricade[]; generators: Generator[]; cars: Car[];
+  /** Whether the mains power and water have already been announced as failed. */ util?: { power: boolean; water: boolean };
   fires: Fire[]; crates: Crate[]; plots: Plot[];
   /** Weapon condition 0..1 by id. */
   cond: Partial<Record<string, number>>;
