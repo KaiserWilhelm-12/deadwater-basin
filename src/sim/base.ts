@@ -1,7 +1,8 @@
 import { ItemId, TUNING } from './items';
 import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
-import { fish, forage, homeAction, homeInteract, placeHome, wildAction } from './homestead';
+import { FX } from './skills';
+import { fish, forage, xpGain, homeAction, homeInteract, placeHome, wildAction } from './homestead';
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot(a.x - bx, a.y - by);
@@ -40,11 +41,23 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
 };
 
 /** Kit, generator and fuel are "used" by placing them in the world. */
-export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
+export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
   const p = s.player;
   if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return placeHome(s, m, id);
   if (s.dead || have(s, id) <= 0 || p.driving) return [];
   const take = () => { s.inv[id] = have(s, id) - 1; };
+  if (id === 'wallkit') {
+    const tx = Math.floor(p.x + p.fx * 1.3), ty = Math.floor(p.y + p.fy * 1.3), cx = tx + 0.5, cy = ty + 0.5;
+    const t = tileAt(m, cx, cy);
+    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road) return [msg('Cannot build there')];
+    if (s.barricades.some((x) => x.x === cx && x.y === cy)) return [msg('Already built here')];
+    const inBox = (o: { x: number; y: number }) => Math.abs(o.x - cx) < 0.95 && Math.abs(o.y - cy) < 0.95;
+    if (inBox(p) || s.zombies.some(inBox) || s.cars.some(inBox) || s.crates.some(inBox)) return [msg('Something is in the way')];
+    s.barricades.push({ id: s.nextId++, x: cx, y: cy, hp: TUNING.barricadeHp * 2 * FX.barricadeHp(p.skills.carpentry.lvl), wall: true, under: t });
+    setTile(m, tx, ty, Tile.Obstacle); take();
+    const ev: GameEvent[] = [msg('Wall built')]; xpGain(s, 'carpentry', 6, ev);
+    return ev;
+  }
   if (id === 'kit') {
     const b = buildingsNear(m, p.x, p.y, TUNING.doorReach + 1).find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
     if (!b) return [msg('Stand by a door to barricade it')];
@@ -87,8 +100,9 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   if (homeInteract(s, ev)) return true;
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
-    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), Tile.Floor);
+    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), (bar.under ?? Tile.Floor) as Tile);
     if (bar.door) ev.push(msg('Door opened'));
+    else if (bar.wall) { s.inv.planks = have(s, 'planks') + 2; ev.push(msg('Wall taken down')); }
     else { s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); }
     return true;
   }
@@ -137,7 +151,7 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   const home = homeAction(s);
   if (home) return home;
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
-  if (bar) return bar.door ? 'OPEN' : 'REMOVE';
+  if (bar) return bar.door ? 'OPEN' : bar.wall ? 'DISMANTLE' : 'REMOVE';
   if (m && doorNear(s, m)) return 'CLOSE';
   if (m && windowNear(s, m)) return 'SMASH';
   return m ? wildAction(s, m) : null;

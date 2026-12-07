@@ -19,7 +19,7 @@ export interface Zombie {
 }
 export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>> }
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
-export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean }
+export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean; /** A wall the player built; `under` is the tile to restore when it comes down. */ wall?: boolean; under?: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
 export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number }
 export interface Fire { id: number; x: number; y: number; fuel: number; lit: boolean }

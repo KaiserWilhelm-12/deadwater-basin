@@ -22,7 +22,7 @@ const addItem = (s: GameState, id: ItemId, n: number) => { s.inv[id] = have(s, i
 /** Use an item: eat or drink, treat a wound, or place something in the world. Returns events (so the HUD can toast). */
 export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] {
   if (s.dead || have(s, id) <= 0) return [];
-  if (id === 'kit' || id === 'genset' || id === 'fuel' || id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return m ? useWorldItem(s, m, id) : [];
+  if (id === 'kit' || id === 'wallkit' || id === 'genset' || id === 'fuel' || id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return m ? useWorldItem(s, m, id) : [];
   const p = s.player, def = ITEMS[id], aid = p.skills.firstaid.lvl;
   const msgs: GameEvent[] = [];
   if (id === 'bandage') {

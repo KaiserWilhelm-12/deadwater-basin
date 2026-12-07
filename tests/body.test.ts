@@ -110,3 +110,16 @@ describe('weather', () => {
     expect(a.player.warmth!).toBeGreaterThan(cold);
   });
 });
+
+describe('construction', () => {
+  it('builds a wall that blocks, and takes it down again for planks', () => {
+    const s = fresh(); s.player.x = 8.5; s.player.y = 9.5; s.player.fx = 1; s.player.fy = 0; s.inv.wallkit = 1; s.inv.planks = 0;
+    useItem(s, 'wallkit', map);
+    expect(s.barricades.some((b) => b.wall)).toBe(true);
+    const w = s.barricades[0]; expect(map.tiles[Math.floor(w.y) * map.size + Math.floor(w.x)]).toBe(Tile.Obstacle);
+    s.player.x = w.x - 1.2; s.player.y = w.y;
+    step(s, map, { ...idle, interact: true });
+    expect(s.barricades.length).toBe(0); expect(s.inv.planks).toBe(2);
+    expect(map.tiles[Math.floor(w.y) * map.size + Math.floor(w.x)]).not.toBe(Tile.Obstacle);
+  });
+});

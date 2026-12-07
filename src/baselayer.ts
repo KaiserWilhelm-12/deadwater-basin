@@ -37,7 +37,7 @@ export class BaseLayer {
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
     for (const [b, g] of this.sync(this.bars, s.barricades, drawBarricade)) {
       const sp = worldToScreen(b.x, b.y); g.position.set(sp.x, sp.y); g.zIndex = b.x + b.y + 0.4;
-      g.getChildAt(0).visible = !b.door; g.getChildAt(1).visible = !!b.door;
+      g.getChildAt(0).visible = !b.door && !b.wall; g.getChildAt(1).visible = !!b.door; g.getChildAt(2).visible = !!b.wall;
       g.alpha = b.door ? 1 : 0.55 + 0.45 * Math.max(0, b.hp / TUNING.barricadeHp); // splintering as it takes damage
     }
     for (const [o, g] of this.sync(this.gens, s.generators, drawGenerator)) {
@@ -73,7 +73,11 @@ function drawBarricade(): Graphics {
   door.poly([-16, -30, 16, -14, 16, 14, -16, -2]).fill(0x6b5a45).stroke({ color: 0x2b1f12, width: 1.5 }); // a shut door
   door.poly([-12, -23, 12, -11, 12, 0, -12, -12]).stroke({ color: 0x4a3c2c, width: 1 });
   door.circle(10, 2, 1.8).fill(0xb8a46a);
-  g.addChild(boards, door);
+  const wall = new Graphics(); // a built wall section: a plank block
+  wall.poly([-16, -26, 0, -34, 16, -26, 0, -18]).fill(0xa38458); wall.poly([-16, -26, 0, -18, 0, 4, -16, -4]).fill(0x7c6240); wall.poly([16, -26, 0, -18, 0, 4, 16, -4]).fill(0x5c4630);
+  for (const k of [-8, 0, 8]) wall.moveTo(-16, -18 + k * 0.5 + 8).lineTo(0, -10 + k * 0.5 + 8).stroke({ color: 0x2b1f12, width: 1, alpha: 0.5 });
+  wall.visible = false;
+  g.addChild(boards, door, wall);
   return g;
 }
 

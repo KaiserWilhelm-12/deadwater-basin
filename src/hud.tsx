@@ -126,10 +126,9 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
                 <span style={{ flex: 1 }}>{d.name} x{hud.inv[id]} <span style={{ opacity: 0.6 }}>({(d.w * (hud.inv[id] ?? 0)).toFixed(1)} kg{c !== undefined ? `, ${Math.round(c * 100)}% condition` : ''})</span></span>
                 {d.cat === 'weapon' && <button style={{ ...small, borderColor: hud.weapon === id ? '#e6c24a' : '#6c8a7a' }} onClick={() => ctl().equip(id as WeaponId)}>{hud.weapon === id ? 'Equipped' : 'Equip'}</button>}
                 {(d.cat === 'food' || d.cat === 'drink' || d.cat === 'medical') && <button style={small} onClick={() => ctl().use(id)}>{d.cat === 'medical' ? 'Treat' : d.cat === 'drink' ? 'Drink' : 'Eat'}</button>}
-                {(id === 'kit' || id === 'genset' || id === 'fuel') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
+                {(d.cat === 'placeable' || d.cat === 'seed' || id === 'fuel') && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
                 {hud.crate && <button style={small} onClick={() => ctl().crateMove(id, true)}>Store 1</button>}
-                {(id === 'kit' || id === 'genset' || id === 'fuel' || d.cat === 'placeable' || d.cat === 'seed') && id !== 'kit' && id !== 'genset' && id !== 'fuel' && <button style={small} onClick={() => ctl().use(id)}>Place</button>}
-                <button style={small} onClick={() => ctl().drop(id)}>Drop</button>
+                                <button style={small} onClick={() => ctl().drop(id)}>Drop</button>
               </div>);
             })}
           </div>);
