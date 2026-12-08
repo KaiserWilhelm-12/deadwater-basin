@@ -1,3 +1,4 @@
+import { store } from './store';
 import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
 import type { Controller } from './game';
@@ -15,7 +16,7 @@ const GOLD = '#e6c24a', EDGE = '#6c8a7a';
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
 const NAME = CATALOG.names as Record<string, string>;
 const PRESET_KEY = 'deadwater.presets';
-const loadPresets = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(PRESET_KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
+const loadPresets = (): Record<string, string> => { try { return JSON.parse(store.getItem(PRESET_KEY) ?? '{}') as Record<string, string>; } catch { return {}; } };
 
 function Swatches({ colors, value, onPick }: { colors: number[]; value: number; onPick: (c: number) => void }) {
   return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
@@ -79,7 +80,7 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
   const why = (id: string): string => { if (traits.includes(id)) { const n = traits.filter((x) => x !== id); return remainingPoints(n) < 0 ? 'Needed to afford your other traits' : ''; } return traitConflict(traits, id) ? 'Conflicts with a chosen trait' : remainingPoints([...traits, id]) < 0 ? 'Not enough points' : ''; };
   const current = useMemo((): Omit<Preset, 'v'> => ({ appearance: app, occupation: occ, traits }), [app, occ, traits]);
   const applyPreset = (p: Preset) => { setApp(p.appearance); if (PROFESSIONS.some((o) => o.id === p.occupation)) setOcc(p.occupation); const ok = p.traits.filter((t) => TRAITS.some((x) => x.id === t)); setTraits(remainingPoints(ok) >= 0 && !ok.some((t) => traitConflict(ok, t)) ? ok : []); };
-  const savePreset = () => { const n = (pname.trim() || fullName(app)).slice(0, 24), all = { ...presets, [n]: serializePreset(current) }; localStorage.setItem(PRESET_KEY, JSON.stringify(all)); setPresets(all); setPname(''); };
+  const savePreset = () => { const n = (pname.trim() || fullName(app)).slice(0, 24), all = { ...presets, [n]: serializePreset(current) }; store.setItem(PRESET_KEY, JSON.stringify(all)); setPresets(all); setPname(''); };
   const tabs: [typeof tab, string][] = [['id', 'Identity'], ['hair', 'Hair & face'], ['clothes', 'Clothes'], ['acc', 'Accessories']];
   return (
     <div style={{ position: 'absolute', inset: 0, background: '#080c0b', zIndex: 100, pointerEvents: 'auto', display: 'flex', color: '#e6efe9', font: '14px monospace', paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
@@ -145,7 +146,7 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
             <div style={{ display: 'flex', gap: 8, marginBottom: 8 }}><input aria-label="Preset name" placeholder="Preset name" value={pname} onKeyDown={stop} onChange={(e) => setPname(e.target.value)} style={{ ...btn, flex: 1, textAlign: 'left' }} /><button style={btn} onClick={savePreset}>Save</button></div>
             {Object.keys(presets).map((n) => <div key={n} style={{ display: 'flex', gap: 8, marginBottom: 6 }}>
               <button style={{ ...btn, flex: 1, textAlign: 'left' }} onClick={() => { const p = parsePreset(presets[n]); if (p) applyPreset(p); }}>Load: {n}</button>
-              <button style={btn} onClick={() => { const { [n]: _x, ...rest } = presets; localStorage.setItem(PRESET_KEY, JSON.stringify(rest)); setPresets(rest); }}>Delete</button></div>)}
+              <button style={btn} onClick={() => { const { [n]: _x, ...rest } = presets; store.setItem(PRESET_KEY, JSON.stringify(rest)); setPresets(rest); }}>Delete</button></div>)}
             <textarea aria-label="Preset JSON" value={json} onKeyDown={stop} onChange={(e) => setJson(e.target.value)} placeholder="Preset JSON" style={{ ...btn, width: '100%', height: 70, fontWeight: 'normal', textAlign: 'left' }} />
             <div style={{ display: 'flex', gap: 8, marginTop: 6 }}><button style={btn} onClick={() => setJson(serializePreset(current))}>Export current</button><button style={btn} onClick={() => { const p = parsePreset(json); if (p) applyPreset(p); else setJson('Not a valid preset'); }}>Import</button></div>
           </details>

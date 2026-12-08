@@ -1,3 +1,4 @@
+import { store } from './store';
 import { Application, Assets, Container, Graphics } from 'pixi.js';
 import { EntityLayer } from './entities';
 import { Input } from './input';
@@ -66,7 +67,7 @@ function placeName(m: GameMap, x: number, y: number): string {
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
   // Render-resolution preset: ?q= wins, then the saved choice (the installed app has no address bar), then balanced
-  const quality = new URLSearchParams(location.search).get('q') ?? localStorage.getItem(QUALITY_KEY) ?? 'balanced';
+  const quality = new URLSearchParams(location.search).get('q') ?? store.getItem(QUALITY_KEY) ?? 'balanced';
   const dpr = window.devicePixelRatio || 1;
   const scale = quality === 'balanced' && dpr <= 1.5 ? 1 : PRESETS[quality] ?? PRESETS.balanced; // 0.85 of a 1x screen is a blurry fractional scale
   const app = new Application();
@@ -108,8 +109,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const sfx = new Sfx();
   const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
-  const loaded = loadSave(localStorage.getItem(SAVE_KEY));
-  if (loaded.backup) { localStorage.setItem(SAVE_KEY + '.backup', loaded.backup); localStorage.removeItem(SAVE_KEY); } // keep an unreadable save instead of losing it
+  const loaded = loadSave(store.getItem(SAVE_KEY));
+  if (loaded.backup) { store.setItem(SAVE_KEY + '.backup', loaded.backup); store.removeItem(SAVE_KEY); } // keep an unreadable save instead of losing it
   const saved0 = loaded.state;
   const saved = saved0 && saved0.map === (map.id ?? 'town') ? saved0 : null; // a save from another map cannot be loaded onto this one
   let s: GameState = saved ?? createState(map, (Date.now() & 0x7fffffff) | 1);
@@ -140,7 +141,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
-  const save = () => { if (s.dead) localStorage.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); localStorage.setItem(SAVE_KEY, serialize(s)); } };
+  const save = () => { if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
@@ -150,13 +151,13 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     drop: (id) => { dropItem(s, id); },
     crateMove: (id, toCrate) => { const c = crateNear(s); if (c) crateMove(s, c.id, id, toCrate); },
     craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
-    cycleQuality: () => { const k = Object.keys(PRESETS); localStorage.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
+    cycleQuality: () => { const k = Object.keys(PRESETS); store.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
     attackHeld: (on) => { input.touchAttack = on; },
     mapInfo: () => ({ img: mapImg, size: map.size, places: map.places ?? [], player: () => ({ x: s.player.x, y: s.player.y, fx: s.player.fx, fy: s.player.fy }), seen: () => s.seen ?? {}, cars: () => s.cars, attribution: map.attribution ?? '' }),
     create: (ch) => { s = createState(map, (Date.now() & 0x7fffffff) | 1, ch); applyBarricades(s, map); creating = false; toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
-    restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); localStorage.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
+    restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); store.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),

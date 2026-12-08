@@ -1,3 +1,4 @@
+import { store } from './store';
 /** Sound: short ElevenLabs-generated clips (public/audio, mono MP3) layered over the original Web Audio synth, which stays as the
  * fallback until a clip has decoded (or if it fails to load / offline). Rain stays synthesised. */
 const SAMPLES = ['step_grass', 'step_concrete', 'step_wood', 'swing', 'hit', 'shot', 'groan', 'zattack', 'zdeath', 'doorbash', 'window', 'cardoor', 'engine', 'campfire', 'wind'] as const;
@@ -15,7 +16,7 @@ export class Sfx {
   private bufs: Partial<Record<SampleName, AudioBuffer>> = {};
   private loops: Partial<Record<SampleName, { g: GainNode; src: AudioBufferSourceNode }>> = {};
   private dark = 0;
-  muted = localStorage.getItem(MUTE_KEY) === '1';
+  muted = store.getItem(MUTE_KEY) === '1';
 
   /** Create/resume the context. Must be called from a user gesture (browsers block autoplay). */
   start() {
@@ -76,7 +77,7 @@ export class Sfx {
 
   setMuted(m: boolean) {
     this.muted = m;
-    localStorage.setItem(MUTE_KEY, m ? '1' : '0');
+    store.setItem(MUTE_KEY, m ? '1' : '0');
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
   }
 
