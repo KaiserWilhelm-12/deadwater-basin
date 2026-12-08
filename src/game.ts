@@ -31,6 +31,7 @@ import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
 import { ChunkWorld, GroundTex } from './world';
 
+const PIXEL_BUDGET = 1.7e6;
 const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.78, high: 1 };
 const NO_FIRES: { x: number; y: number; r: number }[] = [];
 const SAVE_KEY = 'deadwater.save.v1';
@@ -70,10 +71,12 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const quality = new URLSearchParams(location.search).get('q') ?? store.getItem(QUALITY_KEY) ?? 'balanced';
   const dpr = window.devicePixelRatio || 1;
   const scale = quality === 'balanced' && dpr <= 1.5 ? 1 : PRESETS[quality] ?? PRESETS.balanced; // 0.85 of a 1x screen is a blurry fractional scale
+  // Pixel budget: fill-rate is what costs on a tablet GPU, so the backing store never exceeds ~1.7 megapixels at the start (an iPad 10 at 0.78 would be 2.3)
+  const budget = (sc: number) => Math.min(Math.min(window.devicePixelRatio || 1, 2) * sc, Math.sqrt(PIXEL_BUDGET / Math.max(1, window.innerWidth * window.innerHeight)));
   const app = new Application();
   await app.init({
     resizeTo: window, background: 0x0e1513, antialias: false,
-    resolution: Math.min(window.devicePixelRatio || 1, 2) * scale, autoDensity: true, preference: 'webgl',
+    resolution: budget(scale), autoDensity: true, preference: 'webgl',
   });
   host.appendChild(app.canvas);
 
@@ -290,7 +293,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if (fpsAcc >= 0.5) {
       fps = Math.round(frames / fpsAcc); frames = 0; fpsAcc = 0;
       // Safari has no thermal API, so frame time is the signal: three seconds under 40 fps steps the render scale down (never below 0.6 of native); it does not climb back until the next launch
-      if (!creating && !document.hidden && fps < 40) { if (++slowN >= 6 && dyn > 0.62) { dyn = Math.max(0.6, dyn * 0.88); slowN = 0; app.renderer.resolution = Math.min(window.devicePixelRatio || 1, 2) * scale * dyn; } } else slowN = 0;
+      if (!creating && !document.hidden && fps < 50) { if (++slowN >= 4 && dyn > 0.56) { dyn = Math.max(0.55, dyn * 0.9); slowN = 0; app.renderer.resolution = budget(scale) * dyn; } } else slowN = 0;
     }
     if (saveAcc >= 5) { saveAcc = 0; save(); }
     if (hudAcc >= 0.1) {
