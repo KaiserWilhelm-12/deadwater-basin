@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Controller, Hud, startGame } from './game';
 import { HudView } from './hud';
+import { destroyApp } from './pixiutil';
 
 // iOS Safari ignores user-scalable=no; block its page-level pinch so our zoom gets the gesture
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, (e) => e.preventDefault());
@@ -17,7 +18,7 @@ function App() {
     let off = false;
     const run = startGame(host.current!, (h) => !off && setHud(h));
     run.then((r) => { ctl.current = r.ctl; });
-    return () => { off = true; run.then((r) => r.app.destroy(true)); };
+    return () => { off = true; run.then((r) => destroyApp(r.app)); };
   }, []);
   return (
     <>

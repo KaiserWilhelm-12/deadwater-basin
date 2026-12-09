@@ -1,6 +1,7 @@
 import { store } from './store';
 import { CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
+import { destroyApp } from './pixiutil';
 import type { Controller } from './game';
 import { Appearance, CATALOG, DEFAULT_APPEARANCE, Preset, fullName, layerStack, parsePreset, randomAppearance, sanitizeAppearance, serializePreset } from './sim/appearance';
 import { LayeredFigure, layersReady, loadLayers } from './anim/layered';
@@ -36,12 +37,12 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
   useEffect(() => {
     let dead = false; const a = new Application();
     void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl' }).then(() => {
-      if (dead) { a.destroy(true); return; }
+      if (dead) { destroyApp(a); return; }
       pixi.current = a; host.current?.appendChild(a.canvas as HTMLCanvasElement);
       let t = 0;
       a.ticker.add((tk) => { t += tk.deltaMS / 1000; const f = fig.current; if (f) f.update({ ...NEUTRAL, t }, Math.cos(ang.current), Math.sin(ang.current)); });
     });
-    return () => { dead = true; if (pixi.current) { pixi.current.destroy(true); pixi.current = null; } fig.current = null; };
+    return () => { dead = true; fig.current?.destroy(); fig.current = null; if (pixi.current) { destroyApp(pixi.current); pixi.current = null; } };
   }, []);
   useEffect(() => {
     let live = true;
