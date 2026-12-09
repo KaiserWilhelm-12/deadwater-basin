@@ -51,14 +51,12 @@ describe('broken barricades', () => {
     expect(gx).toBeGreaterThan(-1);
     setTile(map, gx, gy, Tile.Wall);
     s.barricades.push({ id: 77, x: gx, y: gy, hp: 0, wall: true, under: Tile.Grass });
-    step(s, map, idle);
-    expect(s.barricades).toHaveLength(0); expect(tileAt(map, gx, gy)).toBe(Tile.Grass);
+    try { step(s, map, idle); expect(s.barricades).toHaveLength(0); expect(tileAt(map, gx, gy)).toBe(Tile.Grass); } finally { setTile(map, gx, gy, Tile.Grass); }
   });
   it('a broken door barricade (no `under`) still becomes a floor', () => {
     const s = fresh(); const b = map.buildings[0]; const dx = b.door?.x ?? b.x + 2, dy = b.door?.y ?? b.y + 4;
-    setTile(map, dx, dy, Tile.Wall);
+    const before = tileAt(map, dx, dy); setTile(map, dx, dy, Tile.Wall);
     s.barricades.push({ id: 78, x: dx, y: dy, hp: 0, door: true });
-    step(s, map, idle);
-    expect(tileAt(map, dx, dy)).toBe(Tile.Floor);
+    try { step(s, map, idle); expect(tileAt(map, dx, dy)).toBe(Tile.Floor); } finally { setTile(map, dx, dy, before); }
   });
 });

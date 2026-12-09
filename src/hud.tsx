@@ -37,7 +37,7 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
     let raf = 0, drag: { x: number; y: number } | null = null, pinch = 0, dirty = true, last = 0, fogAt = -1e9;
     const pts = new Map<number, { x: number; y: number }>();
     // unexplored fog: one pixel per 32-tile cell in an offscreen canvas, scaled up when drawn (instead of up to 25,600 fillRects every frame); rebuilt at most once a second
-    const cpr = Math.max(1, Math.round(info.size / 32)), fog = document.createElement('canvas'), fctx = fog.getContext('2d')!;
+    const cpr = Math.max(1, info.size >> 5), fog = document.createElement('canvas'), fctx = fog.getContext('2d')!;
     fog.width = fog.height = cpr;
     const buildFog = () => {
       const seen = info.seen(), im = fctx.createImageData(cpr, cpr), a = im.data;

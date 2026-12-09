@@ -30,6 +30,16 @@ describe('store', () => {
     s.setItem('save', 'old'); s.setItem('save', 'x'.repeat(50)); s.removeItem('save');
     expect(s.getItem('save')).toBeNull(); expect(ls.getItem('save')).toBeNull();
   });
+  it('a removal that throws still hides the value, so a dead character is not resurrected on reload', () => {
+    const ls = quota(100); ls.removeItem = () => { throw new Error('blocked'); };
+    const s = makeStore(ls); s.setItem('save', 'alive'); s.removeItem('save');
+    expect(s.getItem('save')).toBeNull();
+    expect(s.setItem('save', 'again')).toBe(true); expect(s.getItem('save')).toBe('again');
+  });
+  it('persistent follows whether writes work, not just whether storage exists', () => {
+    const ls = quota(3), s = makeStore(ls);
+    expect(s.persistent).toBe(true); s.setItem('a', 'toolong'); expect(s.persistent).toBe(false); s.setItem('a', 'ok'); expect(s.persistent).toBe(true);
+  });
   it('works with no storage at all (sandboxed frame): memory only, setItem reports false', () => {
     const s = makeStore(null);
     expect(s.persistent).toBe(false); expect(s.setItem('a', '1')).toBe(false); expect(s.getItem('a')).toBe('1'); s.removeItem('a'); expect(s.getItem('a')).toBeNull();
