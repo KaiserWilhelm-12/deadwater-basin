@@ -1,6 +1,9 @@
 import type { Vec } from './sim/iso';
 
 export const ZOOM_MIN = 0.4;
+/** How far out the camera may go per quality preset. What the renderer must draw grows with the square of the zoom-out (about 12 ms of CPU a frame at 0.4 against 5 ms at 0.5 on a fast core,
+ *  measured with the dense town map in headless Chromium), so the battery and balanced presets stop sooner. PLAN.md originally specified 0.65. */
+export const ZOOM_MIN_BY_QUALITY: Record<string, number> = { battery: 0.65, balanced: 0.5, high: ZOOM_MIN };
 export const ZOOM_MAX = 1.75;
 const STICK_RADIUS = 60;
 const SNEAK_SCALE = 0.4;
@@ -12,6 +15,8 @@ export class Input {
   /** Joystick visual state (screen px) for the renderer. */
   stickView: { active: boolean; origin: Vec; knob: Vec } = { active: false, origin: { x: 0, y: 0 }, knob: { x: 0, y: 0 } };
   zoom = 0.8;
+  /** Lowest zoom the pinch or wheel may reach (set from the quality preset). */
+  zoomMin = ZOOM_MIN;
   private stickId: number | null = null;
   private pointers = new Map<number, Vec>();
   private pinchDist = 0;
@@ -50,7 +55,7 @@ export class Input {
     return this.sneakTouch ? { x: this.stick.x * SNEAK_SCALE, y: this.stick.y * SNEAK_SCALE } : this.stick;
   }
 
-  private setZoom(z: number) { this.zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z)); }
+  private setZoom(z: number) { this.zoom = Math.min(ZOOM_MAX, Math.max(this.zoomMin, z)); }
 
   private down = (e: PointerEvent) => {
     this.el.setPointerCapture(e.pointerId);

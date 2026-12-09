@@ -1,7 +1,7 @@
 import { store } from './store';
 import { Application, Assets, Container, Graphics } from 'pixi.js';
 import { EntityLayer } from './entities';
-import { Input } from './input';
+import { Input, ZOOM_MIN_BY_QUALITY } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
 import { buildingAtTile, GameMap, generateMap, insideBuilding, tileAt, Tile } from './sim/map';
@@ -109,6 +109,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   app.stage.addChild(world, atmos.fog, atmos.rain, atmos.darkSprite, night, atmos.lights, atmos.vignette, ui);
 
   const input = new Input(app.canvas);
+  input.zoomMin = ZOOM_MIN_BY_QUALITY[PRESETS[quality] ? quality : 'balanced']; input.zoom = Math.max(input.zoom, input.zoomMin);
   const sfx = new Sfx();
   const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
@@ -260,15 +261,16 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     cam = { x: cam.x + (sp.x + lookX - cam.x) * k, y: cam.y + (sp.y + lookY - cam.y) * k };
     const carTarget = p.driving ? 1 - 0.4 * Math.min(1, Math.abs(s.cars.find((c) => c.id === p.driving)?.speed ?? 0) / TUNING.carSpeed) : 1; // a fast car pulls the camera back so you see the road ahead
     carZ += (carTarget - carZ) * (1 - Math.exp(-2 * frameDt));
-    world.scale.set(input.zoom * carZ);
+    const zz = Math.max(input.zoom * carZ, input.zoomMin); // the speeding-car pull-back never goes below the zoom floor: scene cost grows with the square of the zoom-out
+    world.scale.set(zz);
     { // stream chunks around the camera: tiles covered by the screen, plus a margin
-      const zz = input.zoom * carZ, ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
+      const ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
       const tc0 = performance.now(), n0 = cw.loaded;
       cw.update(ct.x, ct.y, a, 1);
       if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
-    world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom * carZ), snap(app.screen.height / 2 - cam.y * input.zoom * carZ));
+    world.position.set(snap(app.screen.width / 2 - cam.x * zz), snap(app.screen.height / 2 - cam.y * zz));
 
     night.clear();
     const dk = darkness(s);
