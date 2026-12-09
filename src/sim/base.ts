@@ -240,7 +240,7 @@ export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: n
   }
   const broken = s.barricades.filter((b) => b.hp <= 0);
   if (broken.length) {
-    for (const b of broken) setTile(m, b.x, b.y, Tile.Floor);
+    for (const b of broken) setTile(m, Math.floor(b.x), Math.floor(b.y), (b.under ?? Tile.Floor) as Tile); // a wall built on open ground goes back to open ground
     s.barricades = s.barricades.filter((b) => b.hp > 0); ev.push(msg('A barricade broke'));
   }
   return driving;

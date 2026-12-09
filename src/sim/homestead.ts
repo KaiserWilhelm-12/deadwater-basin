@@ -117,6 +117,7 @@ export function crateMove(s: GameState, id0: number, id: ItemId, toCrate: boolea
   if ((from[id] ?? 0) <= 0) return;
   from[id] = (from[id] ?? 0) - 1; if (from[id] === 0) delete from[id];
   to[id] = (to[id] ?? 0) + 1;
+  if (toCrate && s.weapon === id && (s.inv[id] ?? 0) <= 0) s.weapon = 'fists'; // the last one is no longer in your hands
 }
 
 const FORAGE: Record<number, [ItemId, number][]> = { 2: [['wood', 0.4], ['berries', 0.25], ['rag', 0.08]], 0: [['berries', 0.22], ['wood', 0.12], ['rag', 0.08]], 1: [['berries', 0.12], ['rag', 0.1], ['scrap', 0.06]] };
