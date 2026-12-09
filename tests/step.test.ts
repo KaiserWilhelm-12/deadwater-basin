@@ -62,7 +62,7 @@ describe('combat', () => {
     const s = fresh();
     spawnZombie(s, 8.5, 9.9);
     run(s, 0.6);
-    expect(s.player.hp).toBe(TUNING.playerMaxHp - TUNING.zombieDmg);
+    expect(s.player.hp).toBeCloseTo(TUNING.playerMaxHp - TUNING.zombieDmg, 0); // plus a little bleeding
   });
   it('pistol uses ammo; no ammo falls back', () => {
     const s = fresh();
@@ -138,7 +138,7 @@ describe('zombie lunge windup', () => {
     expect(stay.zombies[0].wind).toBeGreaterThan(0);
     expect(stay.player.hp).toBe(TUNING.playerMaxHp); // telegraphed: no damage during windup
     run(stay, 0.3);
-    expect(stay.player.hp).toBe(TUNING.playerMaxHp - TUNING.zombieDmg);
+    expect(stay.player.hp).toBeCloseTo(TUNING.playerMaxHp - TUNING.zombieDmg, 0);
     const dodge = fresh();
     spawnZombie(dodge, 8.5, 9.9);
     run(dodge, 0.1);

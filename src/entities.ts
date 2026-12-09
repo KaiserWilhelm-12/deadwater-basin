@@ -1,7 +1,7 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Text } from 'pixi.js';
 import { Animator } from './anim/driver';
-import { zombieLook, isCrawler } from './anim/look';
-import { Figure, makeFigure } from './anim/sprites';
+import { zombieLook, isCrawler, SURVIVORS } from './anim/look';
+import { Figure, loadCharAtlases, makeFigure, survivorAtlases } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
 import { Building, insideBuilding } from './sim/map';
@@ -12,7 +12,7 @@ type Roof = { b: Building; g: Graphics };
 interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
 interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
-const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26;
+const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26, SHOW_RADIUS = 42;
 
 /** Owns the Graphics/puppets for zombies, corpses, crates and shot effects. Created once; sync() only moves and poses. */
 export class EntityLayer {
@@ -20,6 +20,8 @@ export class EntityLayer {
   private corpses: Corpse[] = [];
   private cs = new Map<number, Graphics>();
   private fx: { g: Graphics; t: number }[] = [];
+  private npcs = new Map<number, { puppet: Figure; anim: Animator; lx: number; ly: number; fx: number; fy: number; tag: Text }>();
+  private npcLoading = new Set<number>();
 
   constructor(private objects: Container) {}
 
@@ -28,32 +30,43 @@ export class EntityLayer {
     for (const z of this.zs.values()) z.puppet.destroy();
     for (const c of this.corpses) c.puppet.destroy();
     for (const g of this.cs.values()) g.destroy();
+    for (const n of this.npcs.values()) n.puppet.destroy();
+    this.npcs.clear(); this.npcLoading.clear();
     this.zs.clear(); this.corpses = []; this.cs.clear();
   }
 
   sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
     // things under an opaque roof are hidden (free fog of war)
     const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
-    const cLive = new Set(s.containers.map((c) => c.id));
+    const px = s.player.x, py = s.player.y;
+    const cLive = new Set<number>();
+    for (const c of s.containers) if (Math.abs(c.x - px) < SHOW_RADIUS && Math.abs(c.y - py) < SHOW_RADIUS) cLive.add(c.id); // only crates that can be on screen get a Graphics
     for (const [id, g] of this.cs) if (!cLive.has(id)) { g.destroy(); this.cs.delete(id); }
     for (const c of s.containers) {
+      if (!cLive.has(c.id)) continue;
       let g = this.cs.get(c.id);
       if (!g) {
         g = new Graphics();
-        g.poly([0, -10, 14, -3, 0, 4, -14, -3]).fill(0xa5803f);
-        g.poly([-14, -3, 0, 4, 0, 14, -14, 7]).fill(0x7a5c2a);
-        g.poly([14, -3, 0, 4, 0, 14, 14, 7]).fill(0x5d4420);
+        if (c.f !== undefined) g.poly([0, -34, 5, -28, 0, -22, -5, -28]).fill(0xf2e6b8).stroke({ width: 1, color: 0x2a2418 });   // furniture: a small marker over the piece, the sprite itself is the world prop
+        else {
+          g.poly([0, -10, 14, -3, 0, 4, -14, -3]).fill(0xa5803f);
+          g.poly([-14, -3, 0, 4, 0, 14, -14, 7]).fill(0x7a5c2a);
+          g.poly([14, -3, 0, 4, 0, 14, 14, 7]).fill(0x5d4420);
+        }
         this.objects.addChild(g); this.cs.set(c.id, g);
       }
       const sp = worldToScreen(c.x, c.y);
       g.position.set(sp.x, sp.y); g.zIndex = c.x + c.y;
-      g.alpha = c.looted ? 0.35 : 1;
+      g.alpha = c.looted ? (c.f !== undefined ? 0 : 0.35) : 1;
       g.tint = near === c.id ? 0xffffaa : 0xffffff;
       g.visible = !hidden(c.x, c.y);
     }
 
     const live = new Set<number>();
+    const alive = new Set<number>();
     for (const z of s.zombies) {
+      alive.add(z.id);
+      if (Math.abs(z.x - px) > SHOW_RADIUS || Math.abs(z.y - py) > SHOW_RADIUS) continue; // dormant and far away: no puppet at all
       live.add(z.id);
       let e = this.zs.get(z.id);
       if (!e) {
@@ -89,6 +102,7 @@ export class EntityLayer {
     // zombies that left the sim died: keep the body and play the fall
     for (const [id, e] of this.zs) {
       if (live.has(id)) continue;
+      if (alive.has(id)) { this.zs.delete(id); e.bar.destroy(); e.puppet.destroy(); continue; } // walked out of range, not dead
       this.zs.delete(id); e.bar.destroy();
       this.corpses.push({ puppet: e.puppet, anim: e.anim, age: 0, x: e.lx, y: e.ly, fx: e.fx, fy: e.fy });
       e.puppet.container.zIndex = e.lx + e.ly - 0.3;
@@ -102,6 +116,35 @@ export class EntityLayer {
     }
     this.corpses = this.corpses.filter((c) => (c.age < CORPSE_FADE_AT + 3 ? true : (c.puppet.destroy(), false)));
 
+    // other survivors
+    const nl = new Set<number>();
+    for (const n of s.npcs ?? []) {
+      if (Math.abs(n.x - px) > SHOW_RADIUS || Math.abs(n.y - py) > SHOW_RADIUS) continue;
+      nl.add(n.id);
+      let e = this.npcs.get(n.id);
+      if (!e) {
+        if (this.npcLoading.has(n.id)) continue;
+        this.npcLoading.add(n.id);
+        const look = SURVIVORS[n.look] ?? SURVIVORS[0];
+        void loadCharAtlases(survivorAtlases(look)).then(() => {
+          this.npcLoading.delete(n.id);
+          const puppet = makeFigure(look), tag = new Text({ text: n.name, style: { fontFamily: 'monospace', fontSize: 11, fill: 0xf2e6b8, stroke: { color: 0x000000, width: 3 } } });
+          tag.anchor.set(0.5, 1); tag.position.set(0, -100 * look.height); puppet.container.addChild(tag);
+          this.objects.addChild(puppet.container);
+          this.npcs.set(n.id, { puppet, anim: new Animator('player'), lx: n.x, ly: n.y, fx: n.fx, fy: n.fy, tag });
+        });
+        continue;
+      }
+      const rp = ip.at(`n${n.id}`, n), sp = worldToScreen(rp.x, rp.y);
+      e.puppet.container.position.set(sp.x, sp.y); e.puppet.container.zIndex = rp.x + rp.y;
+      e.puppet.container.visible = !hidden(n.x, n.y);
+      e.tag.text = n.ally ? `${n.name} (ally)` : n.name;
+      const moved = Math.hypot(rp.x - e.lx, rp.y - e.ly);
+      if (n.fx || n.fy) { e.fx = n.fx; e.fy = n.fy; }
+      e.puppet.update(e.anim.update(dt, { moved: moved < 1 ? moved : 0, fx: e.fx, fy: e.fy, weapon: n.ally ? 'bat' : 'none', dead: false }), e.fx, e.fy);
+      e.lx = rp.x; e.ly = rp.y;
+    }
+    for (const [id, e] of this.npcs) if (!nl.has(id)) { this.npcs.delete(id); e.puppet.destroy(); }
     for (const f of this.fx) { f.t -= dt; f.g.alpha = Math.max(0, f.t / 0.1); }
     this.fx = this.fx.filter((f) => (f.t > 0 ? true : (f.g.destroy(), false)));
   }

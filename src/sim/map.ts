@@ -1,16 +1,41 @@
 export const MAP_SIZE = 64;
-export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5 }
-export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle';
+export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6 }
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive' | 'furn' | 'rug' | 'corpse' | 'blood' | 'fence' | 'spr' | 'porch';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
-export interface Building { x: number; y: number; w: number; h: number }
-export interface GameMap { size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[] }
+export interface Building {
+  x: number; y: number; w: number; h: number;
+  /** Door tile on the south or east wall (older maps: the south wall, third column). */
+  door?: { x: number; y: number };
+  kind?: string; name?: string; id?: number;
+}
+/** A named place for the map and the location readout. */
+export interface Place { kind: string; name: string; x: number; y: number }
+/** A lazily generated world (region maps): tiles, buildings and props come from chunks made on demand instead of flat arrays. */
+export interface ChunkSource {
+  tile(x: number, y: number): number;
+  setTile(x: number, y: number, t: number): void;
+  building(x: number, y: number): Building | undefined;
+  buildingsNear(x: number, y: number, r: number): Building[];
+  biomeAt(x: number, y: number): number;
+  dashAt(x: number, y: number): number;
+  /** Props and buildings (by north-west corner) inside one 16-tile render chunk. */
+  propsIn(rx: number, ry: number): Prop[];
+  ownBuildingsIn(rx: number, ry: number): Building[];
+}
+export interface GameMap {
+  size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[];
+  /** Region maps: the lazy world. When set, `tiles`, `buildings` and `props` are empty and every lookup goes through it. */
+  src?: ChunkSource;
+  /** Region maps only: id (saves are tied to it), per-tile ground variety, road centre-line dashes (1 runs along x, 2 along y), places, start tile. */
+  id?: string; biome?: Uint8Array; dash?: Uint8Array; places?: Place[]; start?: { x: number; y: number }; attribution?: string;
+}
 
 export const insideBuilding = (b: Building, x: number, y: number) =>
   x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
 
 /** Smooth value noise in 0..1 (integer-lattice hash, smoothstep blend): makes marsh read as ponds, not a modular checkerboard. */
-function vnoise(x: number, y: number): number {
+export function vnoise(x: number, y: number): number {
   const lat = (i: number, j: number) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
   const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
   const a = lat(i, j) + (lat(i + 1, j) - lat(i, j)) * sx, b = lat(i, j + 1) + (lat(i + 1, j + 1) - lat(i, j + 1)) * sx;
@@ -44,12 +69,37 @@ export function generateMap(size = MAP_SIZE): GameMap {
   return { size, tiles, buildings, props: placeProps(size, tiles, buildings) };
 }
 
+const gridCache = new WeakMap<GameMap, Int16Array>();
+/** The building covering tile (x, y), if any. Flat maps use a per-map lookup grid built once; lazy worlds ask their chunk. */
+export function buildingAtTile(m: GameMap, x: number, y: number): Building | undefined {
+  x = Math.floor(x); y = Math.floor(y);
+  if (m.src) return m.src.building(x, y);
+  let g = gridCache.get(m);
+  if (!g || g.length !== m.size * m.size) {
+    g = new Int16Array(m.size * m.size).fill(-1);
+    m.buildings.forEach((b, i) => { for (let yy = b.y; yy < b.y + b.h; yy++) for (let xx = b.x; xx < b.x + b.w; xx++) if (xx >= 0 && yy >= 0 && xx < m.size && yy < m.size) g![yy * m.size + xx] = i; });
+    gridCache.set(m, g);
+  }
+  return x < 0 || y < 0 || x >= m.size || y >= m.size ? undefined : m.buildings[g[y * m.size + x]];
+}
+/** Buildings whose footprint comes within r tiles of (x, y). */
+export function buildingsNear(m: GameMap, x: number, y: number, r: number): Building[] {
+  if (m.src) return m.src.buildingsNear(x, y, r);
+  return m.buildings.filter((b) => x >= b.x - r && x < b.x + b.w + r && y >= b.y - r && y < b.y + b.h + r);
+}
+/** Change a tile (door barricaded, wall built). Lazy worlds remember the edit so it survives chunk eviction and saves. */
+export function setTile(m: GameMap, x: number, y: number, t: Tile): void {
+  x = Math.floor(x); y = Math.floor(y);
+  if (m.src) m.src.setTile(x, y, t);
+  else if (x >= 0 && y >= 0 && x < m.size && y < m.size) m.tiles[y * m.size + x] = t;
+}
+
 export const tileAt = (m: GameMap, x: number, y: number): Tile =>
-  x < 0 || y < 0 || x >= m.size || y >= m.size ? Tile.Wall : (m.tiles[Math.floor(y) * m.size + Math.floor(x)] as Tile);
+  x < 0 || y < 0 || x >= m.size || y >= m.size ? Tile.Wall : m.src ? (m.src.tile(Math.floor(x), Math.floor(y)) as Tile) : (m.tiles[Math.floor(y) * m.size + Math.floor(x)] as Tile);
 
 export const isBlocked = (m: GameMap, x: number, y: number): boolean => {
   const t = tileAt(m, x, y);
-  return t === Tile.Wall || t === Tile.Water || t === Tile.Obstacle;
+  return t === Tile.Wall || t === Tile.Water || t === Tile.Obstacle || t === Tile.Window;
 };
 
 /** Move a circle (radius r, tiles) with per-axis sliding. Returns the new position. */
@@ -99,7 +149,7 @@ function placeProps(size: number, tiles: Uint8Array, buildings: Building[]): Pro
 /** Nearest walkable spot to (x, y), searched in growing rings; the point itself if it is already free. */
 export function nearestFree(m: GameMap, x: number, y: number): { x: number; y: number } {
   if (!isBlocked(m, x, y)) return { x, y };
-  for (let r = 1; r < m.size; r++)
+  for (let r = 1; r < Math.min(m.size, 200); r++)
     for (let a = 0; a < 16; a++) {
       const nx = Math.floor(x) + 0.5 + Math.cos((a / 16) * Math.PI * 2) * r, ny = Math.floor(y) + 0.5 + Math.sin((a / 16) * Math.PI * 2) * r;
       if (!isBlocked(m, nx, ny)) return { x: nx, y: ny };

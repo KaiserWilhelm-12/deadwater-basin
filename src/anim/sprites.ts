@@ -32,7 +32,7 @@ export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip;
   return { clip: 'idle', i: Math.floor(p.t * 3) % Math.max(1, len('idle')) };
 }
 
-interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
+export interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
 const atlases = new Map<string, Atlas>();
 const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', 'lunge'];
 export async function loadCharAtlases(ids: string[]): Promise<void> {
@@ -47,11 +47,12 @@ export async function loadCharAtlases(ids: string[]): Promise<void> {
     } catch { /* atlas missing: the puppet is used instead */ }
   }));
 }
+export const getAtlas = (id: string): Atlas | undefined => atlases.get(id);
 export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
 /** Atlases a survivor needs: the body and its weapon-in-hand layer (bat/pistol frames for idle, walk and hit). */
 export const survivorAtlases = (look: Look) => [atlasId(look), `${atlasId(look)}_w`];
 /** The infected archetypes, loaded up front; survivors load on demand. */
-export const INFECTED_ATLASES = ['fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler'];
+export const INFECTED_ATLASES = ['cars', 'fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler', 'mechanic', 'teacher', 'jogger'];
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }; // lying bodies are rendered higher in the cell
 const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];
@@ -96,3 +97,14 @@ export function makeFigure(look: Look): Figure {
   const id = atlasId(look), a = atlases.get(id);
   return a ? new SpriteFigure(a, look, id) : new Puppet(look);
 }
+
+/** Car sprites (Blender-rendered, light grey so they can be tinted): models and their paint colours. */
+export const CAR_MODELS = ['sedan', 'pickup', 'hatch', 'van'] as const;
+export const CAR_TINTS = [0x5b7fa8, 0xa8503f, 0x6f8a62, 0x8a867a, 0xc2bca8, 0x4a5058, 0x9a7a4c];
+/** The frame for a car of `model` pointing along world direction (fx, fy), or null when the atlas has not loaded (callers fall back to the drawn box). */
+export function carFrame(model: number, fx: number, fy: number): { tex: Texture; mirror: boolean } | null {
+  const a = atlases.get('cars'); if (!a) return null;
+  const oct = octant(fx, fy), tex = a.sheet.textures[`${CAR_MODELS[model % CAR_MODELS.length]}_${OCT_DIR[oct]}`];
+  return tex ? { tex, mirror: OCT_MIRROR[oct] } : null;
+}
+export const CAR_ANCHOR = { x: 0.5, y: 96 / 144 }, CAR_SCALE = 1.15;

@@ -1,0 +1,80 @@
+{
+ "basePoints": 8,
+ "traits": [
+  {
+   "id": "fit",
+   "name": "Fit",
+   "blurb": "Sprints longer, recovers faster.",
+   "cost": 4,
+   "conflicts": [
+    "lungs"
+   ]
+  },
+  {
+   "id": "strong",
+   "name": "Strong",
+   "blurb": "Carries more and hits harder.",
+   "cost": 4,
+   "conflicts": [
+    "frail"
+   ]
+  },
+  {
+   "id": "quiet",
+   "name": "Light-footed",
+   "blurb": "Makes less noise.",
+   "cost": 3,
+   "conflicts": [
+    "clumsy"
+   ]
+  },
+  {
+   "id": "thick",
+   "name": "Thick skin",
+   "blurb": "Bites rarely get infected.",
+   "cost": 5,
+   "conflicts": []
+  },
+  {
+   "id": "green",
+   "name": "Green thumb",
+   "blurb": "Crops grow better, foraging finds more.",
+   "cost": 3,
+   "conflicts": []
+  },
+  {
+   "id": "clumsy",
+   "name": "Clumsy",
+   "blurb": "Louder, and wounds bleed longer.",
+   "cost": -4,
+   "conflicts": [
+    "quiet"
+   ]
+  },
+  {
+   "id": "lungs",
+   "name": "Weak lungs",
+   "blurb": "Sprints for a short time only.",
+   "cost": -4,
+   "conflicts": [
+    "fit"
+   ]
+  },
+  {
+   "id": "hungry",
+   "name": "Big appetite",
+   "blurb": "Gets hungry and thirsty faster.",
+   "cost": -3,
+   "conflicts": []
+  },
+  {
+   "id": "frail",
+   "name": "Frail",
+   "blurb": "Carries less, takes more damage.",
+   "cost": -4,
+   "conflicts": [
+    "strong"
+   ]
+  }
+ ]
+}

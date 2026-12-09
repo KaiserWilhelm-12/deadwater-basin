@@ -15,3 +15,6 @@ Mood only, from Ali's references: 2:1 iso, overcast and muted, wet asphalt with 
 - Static art goes into the existing single ground Graphics and per-wall Graphics (no new draw-call explosion).
 - Animated bits (rain, ripples, fog, lamp flicker) are tiny Graphics redrawn per frame, capped by `?q=` preset.
 - Obstacle tiles (cars, bins) block movement but not line of sight, so the sim keeps working.
+
+## Standing art direction (from Ali, Dec 2026)
+Gritty, grounded, low-res-looking 3D-miniature feel of an ordinary American town in elevated isometric view. Muted desaturated palette (olive/moss, soil/timber, concrete greys, faded denim, off-white, muted brick). Simple-but-recognisable geometry, grainy matte textures, worn materials, restrained soft lighting. Natural adult proportions; varied builds, skin, hair, facial hair; layered clothing (sleeves, collars, waistbands, backpacks) with subtle folds. Not pixel art, voxel, anime, bright cartoon or photoreal. Everything original, no Project Zomboid assets. Needs Blender/ComfyUI (real 3D character and clothing models, texture sets) is queued until the PC is on.

@@ -11,3 +11,4 @@ blender/chars/
 blender/renders_tmp/
 dist/
 .dw-preview.log
+dist-artifact/

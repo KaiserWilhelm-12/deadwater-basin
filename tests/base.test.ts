@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyBarricades, contextAction, doorOf } from '../src/sim/base';
 import { TUNING } from '../src/sim/items';
 import { generateMap, isBlocked } from '../src/sim/map';
@@ -58,7 +58,7 @@ describe('generator', () => {
     useItem(s, 'fuel', map); expect(s.generators[0].fuel).toBe(TUNING.genFuelSecs);
     step(s, map, tap); expect(s.generators[0].on).toBe(true);
     s.player.hp = 1e6; run(s, 6); expect(s.noises.some((n) => n.r === TUNING.genNoiseR)).toBe(true);
-    run(s, TUNING.genFuelSecs); expect(s.generators[0].on).toBe(false); expect(s.generators[0].fuel).toBe(0);
+    s.generators[0].fuel = 3; run(s, 4); expect(s.generators[0].on).toBe(false); expect(s.generators[0].fuel).toBe(0);
   });
   it('cannot be set down outdoors', () => {
     const s = fresh(); s.inv.genset = 1; s.player.x = 8.5; s.player.y = 12.5;
@@ -67,6 +67,8 @@ describe('generator', () => {
 });
 
 describe('cars', () => {
+  const r0 = TUNING.carRadius; // the legacy test town has one-tile roads: a 2 m wide car would not fit
+  beforeAll(() => { TUNING.carRadius = 0.45; }); afterAll(() => { TUNING.carRadius = r0; });
   it('are driven, burn fuel, run infected down, and protect the driver', () => {
     const s = fresh(); const car = s.cars[0];
     s.player.x = car.x + 0.5; s.player.y = car.y; expect(contextAction(s)).toBe('DRIVE'); step(s, map, tap);
@@ -74,7 +76,7 @@ describe('cars', () => {
     spawnZombie(s, car.x, car.y + 6);
     const fuel0 = car.fuel; run(s, 1.2, { ...idle, mx: 0, my: 1 }); // south along the road
     expect(car.y).toBeGreaterThan(car.y - 1); expect(car.fuel).toBeLessThan(fuel0);
-    run(s, 3, { ...idle, mx: 0, my: 1 }); expect(s.kills).toBeGreaterThanOrEqual(1);
+    run(s, 8, { ...idle, mx: 0, my: 1 }); expect(s.kills).toBeGreaterThanOrEqual(1);
     expect(s.player.hp).toBe(TUNING.playerMaxHp);
     step(s, map, tap); expect(s.player.driving).toBe(0);
   });

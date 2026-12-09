@@ -7,7 +7,7 @@ import { HudView } from './hud';
 for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, (e) => e.preventDefault());
 
 // Offline play: the service worker (written at build time) needs HTTPS or localhost, so it is skipped in dev and on plain-http LAN
-if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load', () => { void navigator.serviceWorker.register('./sw.js'); });
+if (import.meta.env.PROD && 'serviceWorker' in navigator) window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(() => { /* blocked in a sandboxed frame: the game just is not cached for offline */ }); });
 
 function App() {
   const host = useRef<HTMLDivElement>(null);
@@ -21,7 +21,7 @@ function App() {
   }, []);
   return (
     <>
-      <div ref={host} style={{ position: 'fixed', inset: 0 }} />
+      <div ref={host} style={{ position: 'fixed', inset: 0, background: '#0b1210', visibility: hud && !hud.creating ? 'visible' : 'hidden' }} />
       {hud ? <HudView hud={hud} ctl={() => ctl.current!} /> : <div style={{ position: 'fixed', top: 8, left: 8, color: '#cfd8d3' }}>loading...</div>}
     </>
   );

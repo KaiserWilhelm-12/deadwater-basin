@@ -1,21 +1,45 @@
+import { npcContext, npcInteract } from './npc';
 import { ItemId, TUNING } from './items';
-import { GameMap, insideBuilding, isBlocked, moveWithCollision, nearestFree, Tile } from './map';
+import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
+import { FX } from './skills';
+import { tap, tapAction } from './utilities';
+import { fish, forage, xpGain, homeAction, homeInteract, placeHome, wildAction } from './homestead';
+
+/** The player's claimed building, if they stand inside it and one of its doors is barricaded. */
+export function inSafehouse(s: GameState, m: GameMap): boolean {
+  const sh = s.safehouse; if (!sh) return false;
+  const b = buildingAtTile(m, Math.floor(s.player.x), Math.floor(s.player.y)); if (!b || b.x !== sh.x || b.y !== sh.y) return false;
+  return s.barricades.some((q) => q.door && q.x >= b.x - 1 && q.x <= b.x + b.w + 1 && q.y >= b.y - 1 && q.y <= b.y + b.h + 1);
+}
+/** A building the player could claim from where they stand: inside it, a barricaded door, no infected inside. */
+function claimable(s: GameState, m: GameMap) {
+  const p = s.player, b = buildingAtTile(m, Math.floor(p.x), Math.floor(p.y)); if (!b || p.driving) return null;
+  if (s.safehouse && s.safehouse.x === b.x && s.safehouse.y === b.y) return null;
+  if (!s.barricades.some((q) => q.door && q.x >= b.x - 1 && q.x <= b.x + b.w + 1 && q.y >= b.y - 1 && q.y <= b.y + b.h + 1)) return null;
+  if (s.zombies.some((z) => Math.floor(z.x) >= b.x && Math.floor(z.x) < b.x + b.w && Math.floor(z.y) >= b.y && Math.floor(z.y) < b.y + b.h)) return null;
+  return b;
+}
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const dist = (a: { x: number; y: number }, bx: number, by: number) => Math.hypot(a.x - bx, a.y - by);
 const msg = (text: string): GameEvent => ({ t: 'msg', text });
 
 /** Door tile of a building (the gap in its south wall) and its centre. */
-export const doorOf = (b: { x: number; y: number }) => ({ tx: b.x + 2, ty: b.y + 4, cx: b.x + 2.5, cy: b.y + 4.5 });
+export const doorOf = (b: { x: number; y: number; door?: { x: number; y: number } }) => {
+  const tx = b.door ? b.door.x : b.x + 2, ty = b.door ? b.door.y : b.y + 4;
+  return { tx, ty, cx: tx + 0.5, cy: ty + 0.5 };
+};
 
 /** Barricades are solid Obstacle tiles on the shared map: a new game or a load must first put every door back to open floor. */
 export function resetDoors(m: GameMap) {
+  if (m.src) { (m.src as unknown as { importDiffs(d: undefined): void }).importDiffs(undefined); return; } // lazy world: dropping every edit reopens every door
   for (const b of m.buildings) { const d = doorOf(b); m.tiles[d.ty * m.size + d.tx] = Tile.Floor; }
 }
 export function applyBarricades(s: GameState, m: GameMap) {
   resetDoors(m);
-  for (const bar of s.barricades) m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Obstacle;
+  if (m.src) (m.src as unknown as { importDiffs(d: Record<number, number[]> | undefined): void }).importDiffs(s.edits);
+  for (const bar of s.barricades) setTile(m, bar.x, bar.y, Tile.Obstacle);
 }
 
 /** A few drivable cars parked on the road crossings (separate from the solid parked props). */
@@ -26,7 +50,7 @@ export function placeCars(s: GameState, m: GameMap) {
   }
 }
 
-const insideAny = (m: GameMap, x: number, y: number) => m.buildings.some((b) => insideBuilding(b, x, y));
+const insideAny = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: number, r: number): T | null => {
   let best: T | null = null, bd = r;
   for (const o of list) { const d = dist(o, x, y); if (d <= bd) { best = o; bd = d; } }
@@ -34,19 +58,44 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
 };
 
 /** Kit, generator and fuel are "used" by placing them in the world. */
-export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'fuel'): GameEvent[] {
+export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
   const p = s.player;
+  if (id === 'repair') {
+    const c = nearest(s.cars, p.x, p.y, 2.4);
+    if (!c) return [msg('Stand next to a car to repair it')];
+    if ((c.hp ?? 100) >= 99) return [msg('It is in good shape')];
+    s.inv.repair = have(s, 'repair') - 1; c.hp = Math.min(100, (c.hp ?? 100) + 45 * FX.repairMul(p.skills.mechanics.lvl));
+    const ev: GameEvent[] = [msg(`Car repaired (${Math.round(c.hp)}%)`)]; xpGain(s, 'mechanics', 10, ev); return ev;
+  }
+  if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return placeHome(s, m, id);
   if (s.dead || have(s, id) <= 0 || p.driving) return [];
   const take = () => { s.inv[id] = have(s, id) - 1; };
+  if (id === 'wallkit') {
+    const tx = Math.floor(p.x + p.fx * 1.3), ty = Math.floor(p.y + p.fy * 1.3), cx = tx + 0.5, cy = ty + 0.5;
+    const t = tileAt(m, cx, cy);
+    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road) return [msg('Cannot build there')];
+    if (s.barricades.some((x) => x.x === cx && x.y === cy)) return [msg('Already built here')];
+    const inBox = (o: { x: number; y: number }) => Math.abs(o.x - cx) < 0.95 && Math.abs(o.y - cy) < 0.95;
+    if (inBox(p)) return [msg('You are standing there. Step back')];
+    if (s.zombies.some(inBox)) return [msg('An infected is in the way')];
+    if (s.cars.some(inBox)) return [msg('A vehicle is in the way')];
+    if (s.crates.some(inBox)) return [msg('A crate is in the way')];
+    s.barricades.push({ id: s.nextId++, x: cx, y: cy, hp: TUNING.barricadeHp * 2 * FX.barricadeHp(p.skills.carpentry.lvl), wall: true, under: t });
+    setTile(m, tx, ty, Tile.Obstacle); take();
+    const ev: GameEvent[] = [msg('Wall built')]; xpGain(s, 'carpentry', 6, ev);
+    return ev;
+  }
   if (id === 'kit') {
-    const b = m.buildings.find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
+    const b = buildingsNear(m, p.x, p.y, TUNING.doorReach + 1).find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
     if (!b) return [msg('Stand by a door to barricade it')];
     const d = doorOf(b);
-    if (s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return [msg('Already barricaded')];
+    const shut = s.barricades.find((x) => x.x === d.cx && x.y === d.cy);
+    if (shut?.door) { shut.door = false; shut.hp = TUNING.barricadeHp; take(); return [msg('Door boarded up')]; } // a shut door can be reinforced in place
+    if (shut) return [msg('Already barricaded')];
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9; // per-axis: a body corner in the tile would be trapped in the new wall
     if (inBox(p) || s.zombies.some(inBox)) return [msg('Clear the doorway first')];
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
-    m.tiles[d.ty * m.size + d.tx] = Tile.Obstacle; take();
+    setTile(m, d.tx, d.ty, Tile.Obstacle); take();
     return [msg('Door barricaded')];
   }
   if (id === 'genset') {
@@ -65,9 +114,11 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'kit' | 'genset' | 'f
 export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean {
   const p = s.player;
   if (p.driving) { exitCar(s, m, ev); return true; }
+  if (npcInteract(s, ev)) return true;
   const car = nearest(s.cars, p.x, p.y, 1.7);
   if (car) {
     if (car.fuel <= 0) { ev.push(msg('Out of fuel')); return true; }
+    if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. Use a repair kit on it')); return true; }
     p.driving = car.id; p.x = car.x; p.y = car.y; ev.push(msg('Driving. Tap the action button to get out')); return true;
   }
   const g = nearest(s.generators, p.x, p.y, 1.4);
@@ -75,23 +126,68 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     if (!g.on && g.fuel <= 0) { ev.push(msg('Generator needs fuel')); return true; }
     g.on = !g.on; ev.push(msg(g.on ? 'Generator running (it is loud)' : 'Generator off')); return true;
   }
+  if (homeInteract(s, ev)) return true;
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
-    s.barricades = s.barricades.filter((x) => x !== bar); m.tiles[Math.floor(bar.y) * m.size + Math.floor(bar.x)] = Tile.Floor;
-    s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); return true;
+    s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), (bar.under ?? Tile.Floor) as Tile);
+    if (bar.door) ev.push(msg('Door opened'));
+    else if (bar.wall) { s.inv.planks = have(s, 'planks') + 2; ev.push(msg('Wall taken down')); }
+    else { s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); }
+    return true;
   }
+  const win = windowNear(s, m);
+  if (win && !doorNear(s, m)) {
+    setTile(m, win.x, win.y, Tile.Floor); s.noises.push({ x: win.x + 0.5, y: win.y + 0.5, r: TUNING.windowNoise, t: 1 });
+    ev.push(msg('Window smashed (loud). You can climb through')); return true;
+  }
+  const d = doorNear(s, m);
+  if (d) {
+    const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9;
+    if (inBox(p) || s.zombies.some(inBox)) { ev.push(msg('Something is in the doorway')); return true; }
+    s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.doorHp, door: true });
+    setTile(m, d.tx, d.ty, Tile.Obstacle); ev.push(msg('Door closed')); return true;
+  }
+  const cb = claimable(s, m);
+  if (cb) { s.safehouse = { x: cb.x, y: cb.y }; ev.push(msg('Safehouse claimed. Rest behind the barricade to recover')); return true; }
   return false;
 }
 
+/** An intact window tile within reach. */
+function windowNear(s: GameState, m: GameMap) {
+  const p = s.player;
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy;
+    if (tileAt(m, x, y) === Tile.Window && Math.hypot(x + 0.5 - p.x, y + 0.5 - p.y) <= 1.5) return { x, y };
+  }
+  return null;
+}
+
+/** An open doorway within reach of the player. */
+function doorNear(s: GameState, m: GameMap) {
+  const p = s.player;
+  for (const b of buildingsNear(m, p.x, p.y, TUNING.doorReach + 1)) {
+    const d = doorOf(b);
+    if (dist({ x: d.cx, y: d.cy }, p.x, p.y) <= TUNING.doorReach && !s.barricades.some((x) => x.x === d.cx && x.y === d.cy)) return d;
+  }
+  return null;
+}
+
 /** What the context button would do right now (for its label). */
-export function contextAction(s: GameState): string | null {
+export function contextAction(s: GameState, m?: GameMap): string | null {
   const p = s.player;
   if (p.driving) return 'EXIT CAR';
   if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
+  const nc = npcContext(s); if (nc) return nc;
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) return g.on ? 'STOP' : 'START';
-  if (nearest(s.barricades, p.x, p.y, 1.5)) return 'REMOVE';
-  return null;
+  const home = homeAction(s);
+  if (home) return home;
+  const bar = nearest(s.barricades, p.x, p.y, 1.5);
+  if (bar) return bar.door ? 'OPEN' : bar.wall ? 'DISMANTLE' : 'REMOVE';
+  if (m && doorNear(s, m)) return 'CLOSE';
+  if (m && windowNear(s, m)) return 'SMASH';
+  if (m && claimable(s, m)) return 'CLAIM';
+  return m ? tapAction(s, m) ?? wildAction(s, m) : null;
 }
 
 function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {
@@ -113,10 +209,11 @@ function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, 
   if (!car) { p.driving = 0; return; }
   const mag = Math.min(1, Math.hypot(mx, my));
   if (mag > 0.05) { car.fx = mx / mag; car.fy = my / mag; }
-  const want = mag * TUNING.carSpeed;
+  const cond = (car.hp ??= 100);
+  const want = mag * TUNING.carSpeed * (0.45 + 0.55 * (cond / 100)); // a battered car is slow
   car.speed += (want - car.speed) * Math.min(1, dt * 3); // gentle accel / brake
   const n = moveWithCollision(m, car.x, car.y, car.fx * car.speed * dt, car.fy * car.speed * dt, TUNING.carRadius);
-  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) car.speed *= 0.5; // scraping a wall
+  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) { if (car.speed > 4) { car.hp = Math.max(0, cond - car.speed * dt * 2.2); s.noises.push({ x: car.x, y: car.y, r: 25, t: 0.6 }); } car.speed *= 0.5; } // scraping a wall: a hard hit damages it
   car.x = n.x; car.y = n.y; p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy;
   if (car.speed > 0.4) {
     car.fuel -= TUNING.carBurn * dt; car.noiseT -= dt;
@@ -124,9 +221,11 @@ function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, 
   }
   if (car.speed >= TUNING.carHitSpeed)
     for (const z of [...s.zombies]) if (dist(z, car.x, car.y) < 0.95) {
+      car.hp = Math.max(0, (car.hp ?? 100) - 1.2);
       s.zombies = s.zombies.filter((o) => o !== z); s.kills++; ev.push({ t: 'hit', x: z.x, y: z.y }, { t: 'kill', x: z.x, y: z.y });
     }
   if (car.fuel <= 0) { car.fuel = 0; ev.push(msg('Out of fuel')); exitCar(s, m, ev); }
+  else if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. A repair kit might bring it back')); exitCar(s, m, ev); }
 }
 
 /** Per-tick base systems: driving, generators, broken barricades. Returns true while the player is driving (so step skips walking). */
@@ -141,7 +240,7 @@ export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: n
   }
   const broken = s.barricades.filter((b) => b.hp <= 0);
   if (broken.length) {
-    for (const b of broken) m.tiles[Math.floor(b.y) * m.size + Math.floor(b.x)] = Tile.Floor;
+    for (const b of broken) setTile(m, b.x, b.y, Tile.Floor);
     s.barricades = s.barricades.filter((b) => b.hp > 0); ev.push(msg('A barricade broke'));
   }
   return driving;

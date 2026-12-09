@@ -1,0 +1,238 @@
+{
+ "skins": [
+  16047300,
+  15385762,
+  14199167,
+  12749410,
+  10840901,
+  8802351,
+  6764831,
+  4597786
+ ],
+ "hairColors": [
+  1314832,
+  2759700,
+  4599839,
+  7031338,
+  9067056,
+  11041082,
+  13149018,
+  12170408,
+  9408399,
+  6957596
+ ],
+ "clothColors": [
+  15921902,
+  12106944,
+  7304570,
+  2764081,
+  9187114,
+  13133615,
+  14070362,
+  7307071,
+  4087610,
+  4161416,
+  4153242,
+  2372703,
+  6965898,
+  9067066,
+  5914672,
+  14256800
+ ],
+ "hair": {
+  "m": [
+   "none",
+   "buzz",
+   "short",
+   "crew",
+   "messy",
+   "curly",
+   "braid",
+   "long",
+   "ponytail",
+   "bob",
+   "mohawk",
+   "mullet",
+   "balding"
+  ],
+  "f": [
+   "none",
+   "buzz",
+   "short",
+   "crew",
+   "messy",
+   "curly",
+   "braid",
+   "long",
+   "ponytail",
+   "bob",
+   "mohawk",
+   "mullet",
+   "balding"
+  ]
+ },
+ "names": {
+  "none": "None",
+  "buzz": "Buzz cut",
+  "short": "Short",
+  "crew": "Crew cut",
+  "messy": "Messy",
+  "curly": "Curly",
+  "braid": "Braids",
+  "long": "Long straight",
+  "ponytail": "Ponytail",
+  "bob": "Bob",
+  "mohawk": "Mohawk",
+  "mullet": "Mullet",
+  "balding": "Balding",
+  "full": "Full beard",
+  "scruffy": "Scruffy",
+  "goatee": "Goatee",
+  "mustache": "Mustache",
+  "chinstrap": "Chinstrap",
+  "chops": "Mutton chops",
+  "tank": "Tank top",
+  "camisole": "Camisole",
+  "tee": "T-shirt",
+  "tee2": "Crew tee",
+  "polo": "Polo",
+  "sweater": "Sweater",
+  "turtle": "Halter",
+  "tube": "Tube top",
+  "cargo": "Cargo pants",
+  "shorts": "Shorts",
+  "wool": "Trousers",
+  "harem": "Loose pants",
+  "skirt": "Skirt",
+  "sneaker": "Sneakers",
+  "trainer": "Trainers",
+  "oxford": "Oxfords",
+  "boot": "Boots",
+  "workboot": "Work boots",
+  "flats": "Flats",
+  "ankle": "Ankle boots",
+  "cap": "Baseball cap",
+  "newsboy": "Newsboy cap",
+  "fedora": "Fedora",
+  "cloche": "Cloche",
+  "helmet": "Helmet",
+  "moto": "Moto helmet",
+  "glasses": "Glasses",
+  "shades": "Sunglasses",
+  "overalls": "Work overalls",
+  "suit": "Suit"
+ },
+ "beard": [
+  "none",
+  "full",
+  "scruffy",
+  "goatee",
+  "mustache",
+  "chinstrap",
+  "chops"
+ ],
+ "top": [
+  "tank",
+  "camisole",
+  "tee",
+  "polo",
+  "sweater",
+  "turtle"
+ ],
+ "pants": [
+  "cargo",
+  "shorts",
+  "wool",
+  "harem",
+  "skirt"
+ ],
+ "shoes": [
+  "sneaker",
+  "trainer",
+  "oxford",
+  "boot",
+  "workboot",
+  "flats"
+ ],
+ "hat": [
+  "none",
+  "cap",
+  "newsboy",
+  "fedora",
+  "helmet"
+ ],
+ "glasses": [
+  "none",
+  "glasses",
+  "shades"
+ ],
+ "outer": [
+  "none",
+  "overalls",
+  "suit"
+ ],
+ "builds": [
+  {
+   "id": "slim",
+   "name": "Slim",
+   "height": 1.0,
+   "girth": 0.92
+  },
+  {
+   "id": "average",
+   "name": "Average",
+   "height": 1.0,
+   "girth": 1.0
+  },
+  {
+   "id": "stocky",
+   "name": "Stocky",
+   "height": 0.97,
+   "girth": 1.14
+  }
+ ],
+ "firstNames": {
+  "m": [
+   "Marlow",
+   "Tobias",
+   "Ruben",
+   "Gus",
+   "Elias",
+   "Jonah",
+   "Caleb",
+   "Mateo",
+   "Dmitri",
+   "Owen",
+   "Silas",
+   "Amir"
+  ],
+  "f": [
+   "Ines",
+   "Wren",
+   "Dana",
+   "Priya",
+   "Maren",
+   "Talia",
+   "Noor",
+   "Rosa",
+   "Hana",
+   "Colette",
+   "Imani",
+   "Freya"
+  ]
+ },
+ "lastNames": [
+  "Hale",
+  "Okafor",
+  "Brandt",
+  "Reyes",
+  "Lindqvist",
+  "Tanaka",
+  "Mercer",
+  "Voss",
+  "Castillo",
+  "Aldrin",
+  "Pike",
+  "Navarro"
+ ]
+}
