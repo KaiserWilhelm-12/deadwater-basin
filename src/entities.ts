@@ -22,6 +22,8 @@ export class EntityLayer {
   private fx: { g: Graphics; t: number }[] = [];
   private npcs = new Map<number, { puppet: Figure; anim: Animator; lx: number; ly: number; fx: number; fy: number; tag: Text }>();
   private npcLoading = new Set<number>();
+  /** Bumped by reset(): a survivor whose atlas finishes loading after a new game began must not be added to the new world. */
+  private gen = 0;
 
   constructor(private objects: Container) {}
 
@@ -31,7 +33,7 @@ export class EntityLayer {
     for (const c of this.corpses) c.puppet.destroy();
     for (const g of this.cs.values()) g.destroy();
     for (const n of this.npcs.values()) n.puppet.destroy();
-    this.npcs.clear(); this.npcLoading.clear();
+    this.npcs.clear(); this.npcLoading.clear(); this.gen++;
     this.zs.clear(); this.corpses = []; this.cs.clear();
   }
 
@@ -125,8 +127,9 @@ export class EntityLayer {
       if (!e) {
         if (this.npcLoading.has(n.id)) continue;
         this.npcLoading.add(n.id);
-        const look = SURVIVORS[n.look] ?? SURVIVORS[0];
+        const look = SURVIVORS[n.look] ?? SURVIVORS[0], gen = this.gen;
         void loadCharAtlases(survivorAtlases(look)).then(() => {
+          if (gen !== this.gen) return; // reset() already cleared the loading set
           this.npcLoading.delete(n.id);
           const puppet = makeFigure(look), tag = new Text({ text: n.name, style: { fontFamily: 'monospace', fontSize: 11, fill: 0xf2e6b8, stroke: { color: 0x000000, width: 3 } } });
           tag.anchor.set(0.5, 1); tag.position.set(0, -100 * look.height); puppet.container.addChild(tag);

@@ -38,7 +38,7 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
     let dead = false; const a = new Application();
     void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl' }).then(() => {
       if (dead) { destroyApp(a); return; }
-      pixi.current = a; host.current?.appendChild(a.canvas as HTMLCanvasElement);
+      pixi.current = a; a.ticker.maxFPS = 30; host.current?.appendChild(a.canvas as HTMLCanvasElement); // idle sway is 3 frames a second: 30 is plenty and spares the battery
       let t = 0;
       a.ticker.add((tk) => { t += tk.deltaMS / 1000; const f = fig.current; if (f) f.update({ ...NEUTRAL, t }, Math.cos(ang.current), Math.sin(ang.current)); });
     });

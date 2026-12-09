@@ -4,7 +4,7 @@ import { octant } from './driver';
 import type { PoseParams } from './pose';
 import { Puppet } from './puppet';
 import { lookOf } from '../sim/appearance';
-import { Atlas, Figure, frameName, getAtlas, loadCharAtlases, pickClip } from './sprites';
+import { Atlas, Clip, Figure, frameName, getAtlas, loadCharAtlases, pickClip } from './sprites';
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }, BASE = 1.15;
 export const weaponLayerId = (a: Appearance) => `L_${a.sex}_weapon`;
@@ -12,6 +12,15 @@ export const layerIds = (a: Appearance) => [...layerStack(a).map((l) => l.id), w
 export const loadLayers = (a: Appearance) => loadCharAtlases(layerIds(a));
 /** True when every atlas of this look has loaded (a missing one sends the game back to the procedural puppet). */
 export const layersReady = (a: Appearance) => layerIds(a).every((id) => !!getAtlas(id));
+
+/** Which frame of the weapon layer to draw over the body for this clip, or null for none. Swing frames hold the bat only (a bare-fisted punch must not draw one), aim/fire frames the pistol only,
+ *  and idle/walk/hit frames come in a bat_ and a pistol_ set. */
+export function heldFrame(clip: Clip, weapon: PoseParams['weapon'], name: string): string | null {
+  if (clip === 'swing') return weapon === 'bat' ? name : null;
+  if (clip === 'aim' || clip === 'fire') return weapon === 'pistol' ? name : null;
+  if ((weapon === 'bat' || weapon === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit')) return `${weapon}_${name}`;
+  return null;
+}
 
 /** A survivor built from tinted Blender layers (body, clothes, hair ...) that all share frame names, so one pose picks one frame from each. */
 export class LayeredFigure implements Figure {
@@ -37,8 +46,7 @@ export class LayeredFigure implements Figure {
     }
     const { name, mirror } = frameName(clip, this.oct, i), anc = clip === 'death' ? ANCHOR_LOW : ANCHOR, sx = mirror ? -this.sx : this.sx;
     for (const { sprite, atlas } of this.parts) { sprite.texture = atlas.sheet.textures[name] ?? atlas.sheet.textures['idle_S_00']; sprite.anchor.set(anc.x, anc.y); sprite.scale.set(sx, this.sy); }
-    const w = p.weapon, tex = clip === 'swing' || clip === 'aim' || clip === 'fire' ? this.weapon.sheet.textures[name]
-      : (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? this.weapon.sheet.textures[`${w}_${name}`] : undefined;
+    const hf = heldFrame(clip, p.weapon, name), tex = hf ? this.weapon.sheet.textures[hf] : undefined;
     this.held.visible = !!tex;
     if (tex) { this.held.texture = tex; this.held.anchor.set(anc.x, anc.y); this.held.scale.set(sx, this.sy); }
   }

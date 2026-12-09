@@ -253,6 +253,7 @@ export function loadSave(json: string | null): LoadResult {
     const s = raw as unknown as GameState;
     if (!s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers)) return { state: null, backup: json };
     if (s.dead) return { state: null };
+    if (s.player.app) s.player.app = sanitizeAppearance(s.player.app); // a stale or hand-edited look must never reach the renderer
     s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills(); s.player.traits ??= [];
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;

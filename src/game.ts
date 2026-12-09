@@ -124,6 +124,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let creating = !saved && !/[?&]char=skip/.test(location.search); // new games start at the character screen
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
   if (import.meta.env.DEV) (window as unknown as { __dwm: GameMap }).__dwm = map;
+  if (import.meta.env.DEV) (window as unknown as { __dwapp: Application; __dwobjects: Container }).__dwapp = app;
   if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
   /** The player's figure: layered Blender sprites from the creator, or the numbered survivor for older saves. */
