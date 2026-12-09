@@ -1,6 +1,7 @@
 import { Container, Graphics, Text } from 'pixi.js';
 import { Animator } from './anim/driver';
 import { zombieLook, isCrawler, SURVIVORS } from './anim/look';
+import { makeInfectedFigure } from './anim/layered';
 import { Figure, loadCharAtlases, makeFigure, survivorAtlases } from './anim/sprites';
 import { worldToScreen } from './sim/iso';
 import { TUNING } from './sim/items';
@@ -72,7 +73,7 @@ export class EntityLayer {
       live.add(z.id);
       let e = this.zs.get(z.id);
       if (!e) {
-        const look = zombieLook(z.id), puppet = makeFigure(look), bar = new Graphics();
+        const look = zombieLook(z.id), puppet = makeInfectedFigure(look, z.id) ?? makeFigure(look), bar = new Graphics();
         bar.zIndex = 1e7; puppet.container.addChild(bar);
         this.objects.addChild(puppet.container);
         e = { puppet, anim: new Animator('zombie', look.decay === 2), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };

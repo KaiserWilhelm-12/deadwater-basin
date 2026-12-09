@@ -20,7 +20,7 @@ import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
-import { loadLayers, makeSurvivorFigure } from './anim/layered';
+import { INFECTED_LAYER_IDS, loadLayers, makeSurvivorFigure } from './anim/layered';
 import { craft } from './sim/craft';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
 import { BaseLayer } from './baselayer';
@@ -90,7 +90,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   }
   const mapImg = rw ? buildMapImage(rw) : document.createElement('canvas');
   const tex: GroundTex = {};
-  await loadCharAtlases(INFECTED_ATLASES);
+  await loadCharAtlases([...INFECTED_ATLASES, ...INFECTED_LAYER_IDS]);
   await loadProps();
   await Promise.all((['asphalt', 'moss', 'gravel', 'water'] as const).map(async (n) => {
     try { const t = await Assets.load(`${import.meta.env.BASE_URL}tex/${n}.png`); t.source.addressMode = 'repeat'; tex[n] = t; } catch { /* flat colours are the fallback */ }

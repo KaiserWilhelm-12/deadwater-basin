@@ -4,7 +4,7 @@ import { Application } from 'pixi.js';
 import { destroyApp } from './pixiutil';
 import type { Controller } from './game';
 import { Appearance, CATALOG, DEFAULT_APPEARANCE, Preset, fullName, layerStack, parsePreset, randomAppearance, sanitizeAppearance, serializePreset } from './sim/appearance';
-import { LayeredFigure, layersReady, loadLayers } from './anim/layered';
+import { layersReady, loadLayers, makeLayered } from './anim/layered';
 import { Puppet } from './anim/puppet';
 import { lookOf } from './sim/appearance';
 import { NEUTRAL } from './anim/pose';
@@ -48,7 +48,7 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
     let live = true;
     void loadLayers(app).then(() => {
       if (!live) return;
-      const make = () => { const p = pixi.current; if (!p || !live) return false; fig.current?.destroy(); const f = layersReady(app) ? new LayeredFigure(app) : new Puppet(lookOf(app)); f.container.position.set(160, 330); f.container.scale.set(2.6); p.stage.addChild(f.container); fig.current = f; return true; };
+      const make = () => { const p = pixi.current; if (!p || !live) return false; fig.current?.destroy(); const f = layersReady(app) ? makeLayered(app) : new Puppet(lookOf(app)); f.container.position.set(160, 330); f.container.scale.set(2.6); p.stage.addChild(f.container); fig.current = f; return true; };
       if (!make()) { const id = setInterval(() => { if (make() || !live) clearInterval(id); }, 100); }
     });
     return () => { live = false; };
