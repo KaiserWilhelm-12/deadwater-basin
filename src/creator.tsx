@@ -36,7 +36,7 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
   const key = JSON.stringify(layerStack(app)) + app.build;
   useEffect(() => {
     let dead = false; const a = new Application();
-    void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl' }).then(() => {
+    void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl', gcActive: false }).then(() => {
       if (dead) { destroyApp(a); return; }
       pixi.current = a; a.ticker.maxFPS = 30; host.current?.appendChild(a.canvas as HTMLCanvasElement); // idle sway is 3 frames a second: 30 is plenty and spares the battery
       let t = 0;

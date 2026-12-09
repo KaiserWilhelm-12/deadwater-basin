@@ -48,7 +48,7 @@ export class Atmosphere {
     if (!this.darkRT || this.darkRT.width !== rw || this.darkRT.height !== rh) {
       this.darkRT?.destroy(true); this.darkRT = RenderTexture.create({ width: rw, height: rh });
       this.darkSprite.texture = this.darkRT; this.darkC.addChild(this.darkBg);
-      this.holeTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]);
+      this.holeTex ??= radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]); // size-independent: built once, not on every rotation
     }
     this.darkSprite.width = W; this.darkSprite.height = H;
     this.darkBg.clear().rect(0, 0, W, H).fill({ color: 0x03050c, alpha: Math.min(0.9, dk * 0.92) });

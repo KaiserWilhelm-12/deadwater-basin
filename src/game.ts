@@ -104,7 +104,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const ip = new Interp();
   const night = new Graphics();
   const ui = new Graphics();
-  const atmos = new Atmosphere(app, world, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
+  const atmos = new Atmosphere(app, world, PRESETS[quality] ? quality : 'balanced', qp.get('rain') !== '0'); // the resolved preset: the installed app has no ?q= and keeps its choice in storage
   cw.onLoad = (k, c) => atmos.addChunk(k, c); cw.onUnload = (k) => atmos.removeChunk(k);
   app.stage.addChild(world, atmos.fog, atmos.rain, atmos.darkSprite, night, atmos.lights, atmos.vignette, ui);
 
@@ -146,7 +146,12 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
-  const save = () => { if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
+  let saveWarned = false;
+  const save = () => {
+    if (s.dead) { store.removeItem(SAVE_KEY); return; }
+    if (rw) s.edits = rw.exportDiffs();
+    if (!store.setItem(SAVE_KEY, serialize(s)) && !saveWarned) { saveWarned = true; toast('Cannot save: browser storage is full or blocked. Progress is lost if you close the game.'); }
+  };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
