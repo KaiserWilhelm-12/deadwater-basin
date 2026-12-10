@@ -1,4 +1,4 @@
-import { Container, Graphics, Text } from 'pixi.js';
+import { Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
 import { Animator } from './anim/driver';
 import { zombieLook, isCrawler, SURVIVORS } from './anim/look';
 import { makeInfectedFigure } from './anim/layered';
@@ -10,9 +10,10 @@ import { GameState } from './sim/state';
 import type { Interp } from './interp';
 
 type Roof = { b: Building; g: Graphics };
-interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
+interface Z { flashT: number; puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
 interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
+export const HIT_TINT = 0xff6a5a, HIT_FLASH_SECS = 0.09, BLOOD_TINT = 0x7a1010, BLOOD_SECS = 0.4, BLOOD_PER_HIT = 6, BLOOD_POOL = 24;
 const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26, SHOW_RADIUS = 42;
 
 /** Owns the Graphics/puppets for zombies, corpses, crates and shot effects. Created once; sync() only moves and poses. */
@@ -21,6 +22,9 @@ export class EntityLayer {
   private corpses: Corpse[] = [];
   private cs = new Map<number, Graphics>();
   private fx: { g: Graphics; t: number }[] = [];
+  /** Blood specks: a fixed pool of tinted sprites reused round-robin, so a hit never allocates. */
+  private blood: { s: Sprite; t: number; vx: number; vy: number }[] = [];
+  private bloodN = 0;
   private npcs = new Map<number, { puppet: Figure; anim: Animator; lx: number; ly: number; fx: number; fy: number; tag: Text }>();
   private npcLoading = new Set<number>();
   /** Bumped by reset(): a survivor whose atlas finishes loading after a new game began must not be added to the new world. */
@@ -36,6 +40,7 @@ export class EntityLayer {
     for (const n of this.npcs.values()) n.puppet.destroy();
     this.npcs.clear(); this.npcLoading.clear(); this.gen++;
     this.zs.clear(); this.corpses = []; this.cs.clear();
+    for (const b of this.blood) b.s.destroy(); this.blood = []; this.bloodN = 0;
   }
 
   sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
@@ -76,7 +81,7 @@ export class EntityLayer {
         const look = zombieLook(z.id), puppet = makeInfectedFigure(look, z.id) ?? makeFigure(look), bar = new Graphics();
         bar.zIndex = 1e7; puppet.container.addChild(bar);
         this.objects.addChild(puppet.container);
-        e = { puppet, anim: new Animator('zombie', look.decay === 2), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };
+        e = { flashT: 0, puppet, anim: new Animator('zombie', look.decay === 2), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };
         this.zs.set(z.id, e);
       }
       if (e.hp !== z.hp) { // redraw the bar only on change
@@ -98,8 +103,9 @@ export class EntityLayer {
         if (z.fx || z.fy) { e.fx = z.fx; e.fy = z.fy; }
         const p = e.anim.update(dt, { moved: moved < 1 ? moved : 0, fx: e.fx, fy: e.fy, weapon: 'none', dead: false, chase: z.mode === 'chase', stun: z.stun, wind: z.wind });
         e.puppet.update(p, e.fx, e.fy);
-        e.puppet.container.tint = z.mode === 'chase' ? 0xffd0c0 : 0xffffff;
+        e.puppet.container.tint = e.flashT > 0 ? HIT_TINT : z.mode === 'chase' ? 0xffd0c0 : 0xffffff;
       }
+      if (e.flashT > 0) e.flashT -= dt;
       e.lx = rx; e.ly = ry;
     }
     // zombies that left the sim died: keep the body and play the fall
@@ -149,8 +155,28 @@ export class EntityLayer {
       e.lx = rp.x; e.ly = rp.y;
     }
     for (const [id, e] of this.npcs) if (!nl.has(id)) { this.npcs.delete(id); e.puppet.destroy(); }
+    for (const b of this.blood) {
+      if (b.t <= 0) continue;
+      b.t -= dt; b.s.x += b.vx * dt; b.s.y += b.vy * dt; b.vy += 220 * dt;
+      b.s.alpha = Math.max(0, b.t / BLOOD_SECS); if (b.t <= 0) b.s.visible = false;
+    }
     for (const f of this.fx) { f.t -= dt; f.g.alpha = Math.max(0, f.t / 0.1); }
     this.fx = this.fx.filter((f) => (f.t > 0 ? true : (f.g.destroy(), false)));
+  }
+
+  /** A melee or shot hit at world (x, y): flash the nearest infected and spray pooled blood. */
+  hit(x: number, y: number) {
+    let best: Z | null = null, bd = 1.5;
+    for (const e of this.zs.values()) { const d = Math.hypot(e.lx - x, e.ly - y); if (d < bd) { bd = d; best = e; } }
+    if (best) best.flashT = HIT_FLASH_SECS;
+    const sp = worldToScreen(x, y);
+    for (let i = 0; i < BLOOD_PER_HIT; i++) {
+      let b = this.blood[this.bloodN % BLOOD_POOL]; this.bloodN++;
+      if (!b) { const s = new Sprite(Texture.WHITE); s.tint = BLOOD_TINT; s.width = 4; s.height = 3; s.anchor.set(0.5); s.zIndex = 1e7; this.objects.addChild(s); b = { s, t: 0, vx: 0, vy: 0 }; this.blood.push(b); }
+      const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 70;
+      b.t = BLOOD_SECS; b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v - 60;
+      b.s.position.set(sp.x, sp.y - 40); b.s.alpha = 1; b.s.visible = true;
+    }
   }
 
   tracer(x0: number, y0: number, x1: number, y1: number) {

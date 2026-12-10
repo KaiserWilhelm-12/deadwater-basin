@@ -9,7 +9,7 @@ import { tickHome } from './homestead';
 import { coldMult, tickWeather } from './weather';
 import { tickUtilities } from './utilities';
 import { rand } from './rng';
-import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie, Zombie } from './state';
+import { cullFar, freeSpot, GameEvent, GameState, rollLoot, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 
 export interface StepInput {
@@ -155,12 +155,26 @@ function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
   ev.push({ t: 'loot', items: best.items });
 }
 
+/** At each dawn, some looted containers are restocked (never one close to the player). */
+export function restockAtDawn(s: GameState, ev: GameEvent[]) {
+  let any = false;
+  for (const c of s.containers) {
+    if (!c.looted || Math.hypot(c.x - s.player.x, c.y - s.player.y) < TUNING.dawnRestockMinDist || rand(s) >= TUNING.dawnRestockFrac) continue;
+    c.items = rollLoot(s); c.looted = false; if (s.looted) delete s.looted[c.id]; any = true;
+  }
+  const live = new Set(s.containers.map((c) => c.id)); // containers in chunks the player left are not loaded: their looted flag is what reseeding reads
+  for (const id of Object.keys(s.looted ?? {})) if (!live.has(+id) && rand(s) < TUNING.dawnRestockFrac) { delete s.looted![id]; }
+  if (any) ev.push({ t: 'msg', text: 'New supplies were left out overnight' });
+}
+
 /** Advance the simulation by `dt` seconds. Mutates `s`; everything random comes from `s.rng`. */
 export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt): GameEvent[] {
   const ev: GameEvent[] = [];
   if (s.dead) return ev;
   const p = s.player;
+  const day0 = dayNumber(s);
   s.time += dt;
+  if (dayNumber(s) > day0) restockAtDawn(s, ev);
   p.atkCd = Math.max(0, p.atkCd - dt);
   p.hurtT = Math.max(0, p.hurtT - dt);
 
@@ -207,10 +221,11 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   s.noises = s.noises.map((n) => ({ ...n, t: n.t - dt })).filter((n) => n.t > 0);
 
   s.spawnT += dt;
-  if (s.spawnT >= TUNING.respawnSecs) {
+  const night = darkness(s) > 0.5, cap = night ? TUNING.nightZombieCap : TUNING.zombieCap;
+  if (s.spawnT >= (night ? TUNING.nightRespawnSecs : TUNING.respawnSecs)) {
     s.spawnT = 0;
     let near = 0; for (const z of s.zombies) if (!m.id || Math.abs(z.x - p.x) < 96 && Math.abs(z.y - p.y) < 96) near++;
-    if (near < TUNING.zombieCap) { const f = freeSpot(s, m, m.id ? 45 : 22, true); if (f) spawnZombie(s, f.x, f.y); }
+    if (near < cap) { const f = freeSpot(s, m, m.id ? 45 : 22, true); if (f) spawnZombie(s, f.x, f.y); }
   }
 
   if (p.hp <= 0) { p.hp = 0; s.dead = true; ev.push({ t: 'death' }); }

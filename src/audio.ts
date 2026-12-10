@@ -97,6 +97,38 @@ export class Sfx {
     if (g && l) { g.gain.setTargetAtTime(this.muted ? 0 : 0.25 + speed * 0.25, this.ctx.currentTime, 0.1); l.src.playbackRate.setTargetAtTime(0.85 + speed * 0.5, this.ctx.currentTime, 0.2); }
   }
 
+  private hum: { o: OscillatorNode; g: GainNode } | null = null;
+  private motor: { o: OscillatorNode; g: GainNode } | null = null;
+  /** A synthesised drone: sawtooth through a lowpass, started lazily and kept running at gain 0 when silent. */
+  private drone(freq: number, cutoff: number) {
+    const c = this.ctx!, o = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+    o.type = 'sawtooth'; o.frequency.value = freq; f.type = 'lowpass'; f.frequency.value = cutoff; g.gain.value = 0;
+    o.connect(f).connect(g).connect(this.master); o.start();
+    return { o, g };
+  }
+  /** Generator hum: dist in tiles to the nearest running generator (Infinity = none). Gain 0.04 * (1 - dist/16). */
+  setGenerator(dist: number) {
+    if (!this.ctx) return;
+    const v = this.muted ? 0 : Math.max(0, 0.04 * (1 - dist / 16));
+    if (v <= 0 && !this.hum) return;
+    this.hum ??= this.drone(55, 200);
+    this.hum.g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.15);
+  }
+  /** Synth engine drone under the recorded loop: speed 0..1 rides 40-110 Hz; gain 0.08 while driving, call with null to fade out. */
+  setMotor(speed: number | null) {
+    if (!this.ctx) return;
+    if (speed === null && !this.motor) return;
+    this.motor ??= this.drone(40, 400);
+    const t = this.ctx.currentTime;
+    this.motor.g.gain.setTargetAtTime(speed === null || this.muted ? 0 : 0.08, t, 0.15);
+    if (speed !== null) this.motor.o.frequency.setTargetAtTime(40 + 70 * Math.max(0, Math.min(1, speed)), t, 0.2);
+  }
+  /** Low thump on each generator (5 s) or car (0.6 s) noise pulse; dist in tiles. */
+  pulse(kind: 'gen' | 'car', dist: number) {
+    const g = Math.max(0, (kind === 'gen' ? 0.3 : 0.22) * (1 - dist / 30)); if (g < 0.01) return;
+    this.tone(kind === 'gen' ? 62 : 80, 38, kind === 'gen' ? 0.28 : 0.16, g);
+  }
+
   /** Campfire crackle: dist in tiles from the nearest fire; Infinity (or beyond ~12) fades it out. */
   setCampfire(dist: number) {
     if (!this.ctx) return;
