@@ -8,11 +8,11 @@ const map = generateMap();
 const idle = { mx: 0, my: 0, attack: false, interact: false };
 
 describe('dawn resupply', () => {
-  it('refills some looted containers, never one within 6 tiles of the player, and announces it', () => {
+  it('refills some looted containers, never one within 15 tiles of the player, and announces it', () => {
     const s = createState(map, 7); s.zombies = [];
     s.player.x = 0.5; s.player.y = 0.5;
     s.containers = [];
-    for (let i = 0; i < 200; i++) s.containers.push({ id: i + 1, x: i < 100 ? 3 : 30, y: 0.5, looted: true, items: {} });
+    for (let i = 0; i < 200; i++) s.containers.push({ id: i + 1, x: i < 100 ? 3 : 40, y: 0.5, looted: true, items: {} });
     const ev: GameEvent[] = [];
     restockAtDawn(s, ev);
     const near = s.containers.filter((c) => c.x < 10), far = s.containers.filter((c) => c.x > 10);

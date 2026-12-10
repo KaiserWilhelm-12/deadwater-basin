@@ -124,7 +124,7 @@ export const TUNING = {
   barricadeHp: 14, doorHp: 5, windowNoise: 22, zombieWindowSecs: 3, safehouseRegen: 0.35, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
   fireWoodSecs: 300, fireMaxSecs: 900, genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
   carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carHitSpeed: 4, carRadius: 1.0, carCount: 3,
-  infectionSecs: 1500, zombieStart: 26, zombieCap: 60, respawnSecs: 20, nightZombieCap: 80, nightRespawnSecs: 9, dawnRestockFrac: 0.4, dawnRestockMinDist: 6, dayLength: 2880, activeRadius: 96, seedRadius: 2,
+  infectionSecs: 1500, zombieStart: 26, zombieCap: 60, respawnSecs: 20, nightZombieCap: 80, nightRespawnSecs: 9, dawnRestockFrac: 0.4, dawnRestockMinDist: 15, dayLength: 2880, activeRadius: 96, seedRadius: 2,
 };
 
 /** Player speed in tiles per second for a stick/keyboard magnitude 0..1: sneak band, walk band, then a ramp up to sprint. */

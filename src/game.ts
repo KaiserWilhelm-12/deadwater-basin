@@ -281,7 +281,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
     const sh = shakeT > 0 ? SHAKE_PX : 0; shakeT = Math.max(0, shakeT - frameDt); // hurt: a 4 px, 120 ms camera shake
-    world.position.set(snap(app.screen.width / 2 - cam.x * zz) + (sh ? (Math.random() * 2 - 1) * sh : 0), snap(app.screen.height / 2 - cam.y * zz) + (sh ? (Math.random() * 2 - 1) * sh : 0));
+    world.position.set(snap(app.screen.width / 2 - cam.x * zz + (sh ? (Math.random() * 2 - 1) * sh : 0)), snap(app.screen.height / 2 - cam.y * zz + (sh ? (Math.random() * 2 - 1) * sh : 0)));
 
     const dk = darkness(s);
     const grade: { color: number; alpha: number }[] = [{ color: 0x3a4a5a, alpha: 0.14 }]; // overcast grade

@@ -162,6 +162,8 @@ export function restockAtDawn(s: GameState, ev: GameEvent[]) {
     if (!c.looted || Math.hypot(c.x - s.player.x, c.y - s.player.y) < TUNING.dawnRestockMinDist || rand(s) >= TUNING.dawnRestockFrac) continue;
     c.items = rollLoot(s); c.looted = false; if (s.looted) delete s.looted[c.id]; any = true;
   }
+  const live = new Set(s.containers.map((c) => c.id)); // containers in chunks the player left are not loaded: their looted flag is what reseeding reads
+  for (const id of Object.keys(s.looted ?? {})) if (!live.has(+id) && rand(s) < TUNING.dawnRestockFrac) { delete s.looted![id]; }
   if (any) ev.push({ t: 'msg', text: 'New supplies were left out overnight' });
 }
 

@@ -172,7 +172,7 @@ export class EntityLayer {
     const sp = worldToScreen(x, y);
     for (let i = 0; i < BLOOD_PER_HIT; i++) {
       let b = this.blood[this.bloodN % BLOOD_POOL]; this.bloodN++;
-      if (!b) { const s = new Sprite(Texture.WHITE); s.tint = BLOOD_TINT; s.width = 4; s.height = 3; s.anchor.set(0.5); s.zIndex = 9998; this.objects.addChild(s); b = { s, t: 0, vx: 0, vy: 0 }; this.blood.push(b); }
+      if (!b) { const s = new Sprite(Texture.WHITE); s.tint = BLOOD_TINT; s.width = 4; s.height = 3; s.anchor.set(0.5); s.zIndex = 1e7; this.objects.addChild(s); b = { s, t: 0, vx: 0, vy: 0 }; this.blood.push(b); }
       const a = Math.random() * Math.PI * 2, v = 40 + Math.random() * 70;
       b.t = BLOOD_SECS; b.vx = Math.cos(a) * v; b.vy = Math.sin(a) * v - 60;
       b.s.position.set(sp.x, sp.y - 40); b.s.alpha = 1; b.s.visible = true;
