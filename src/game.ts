@@ -1,5 +1,6 @@
 import { store } from './store';
-import { Application, Assets, Container, Graphics } from 'pixi.js';
+import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { flattenLayers } from './pixiutil';
 import { EntityLayer } from './entities';
 import { Input, ZOOM_MIN_BY_QUALITY } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
@@ -102,7 +103,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const ents = new EntityLayer(objects);
   const baseLayer = new BaseLayer(objects);
   const ip = new Interp();
-  const night = new Graphics();
+  const night = new Sprite(Texture.WHITE); // one reused full-screen sprite: grade, dusk glow and hurt flash are flattened into its tint and alpha
   const ui = new Graphics();
   const atmos = new Atmosphere(app, world, PRESETS[quality] ? quality : 'balanced', qp.get('rain') !== '0'); // the resolved preset: the installed app has no ?q= and keeps its choice in storage
   cw.onLoad = (k, c) => atmos.addChunk(k, c); cw.onUnload = (k) => atmos.removeChunk(k);
@@ -277,18 +278,18 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
     world.position.set(snap(app.screen.width / 2 - cam.x * zz), snap(app.screen.height / 2 - cam.y * zz));
 
-    night.clear();
     const dk = darkness(s);
-    night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
+    const grade: { color: number; alpha: number }[] = [{ color: 0x3a4a5a, alpha: 0.14 }]; // overcast grade
     { const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, tw = ph > 0.5 && ph < 0.72 ? Math.sin((ph - 0.5) / 0.22 * Math.PI) : ph > 0.93 || ph < 0.04 ? Math.sin(((ph + (ph < 0.5 ? 1 : 0)) - 0.93) / 0.11 * Math.PI) : 0; // dusk and dawn: warm low sun
-      if (tw > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xc8782a, alpha: tw * 0.16 }); }
+      if (tw > 0) grade.push({ color: 0xc8782a, alpha: tw * 0.16 }); }
     atmos.renderDark(dk, world, p.x, p.y, s.fires.length ? s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })) : NO_FIRES);
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
     sfx.setNight(dk); sfx.setRain(Math.min(1, precip(s)));
     flash = Math.max(0, flash - frameDt);
-    if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
+    if (flash > 0) grade.push({ color: 0xaa0000, alpha: flash });
+    { const g = flattenLayers(grade); night.tint = g.color; night.alpha = g.alpha; night.width = app.screen.width; night.height = app.screen.height; }
     ui.clear();
     const v = input.stickView;
     if (v.active) {
