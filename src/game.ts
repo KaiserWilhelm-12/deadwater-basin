@@ -1,7 +1,8 @@
 import { store } from './store';
-import { Application, Assets, Container, Graphics } from 'pixi.js';
+import { Application, Assets, Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { flattenLayers } from './pixiutil';
 import { EntityLayer } from './entities';
-import { Input } from './input';
+import { Input, ZOOM_MIN_BY_QUALITY } from './input';
 import { screenDirToWorld, screenToWorld, worldToScreen } from './sim/iso';
 import { ItemId, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
 import { buildingAtTile, GameMap, generateMap, insideBuilding, tileAt, Tile } from './sim/map';
@@ -36,6 +37,7 @@ const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.78, high: 1
 const NO_FIRES: { x: number; y: number; r: number }[] = [];
 const SAVE_KEY = 'deadwater.save.v1';
 const QUALITY_KEY = 'deadwater.quality';
+const SHAKE_SECS = 0.12, SHAKE_PX = 4;
 
 export interface Hud {
   hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
@@ -102,13 +104,14 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const ents = new EntityLayer(objects);
   const baseLayer = new BaseLayer(objects);
   const ip = new Interp();
-  const night = new Graphics();
+  const night = new Sprite(Texture.WHITE); // one reused full-screen sprite: grade, dusk glow and hurt flash are flattened into its tint and alpha
   const ui = new Graphics();
-  const atmos = new Atmosphere(app, world, qp.get('q') ?? 'balanced', qp.get('rain') !== '0');
+  const atmos = new Atmosphere(app, world, PRESETS[quality] ? quality : 'balanced', qp.get('rain') !== '0'); // the resolved preset: the installed app has no ?q= and keeps its choice in storage
   cw.onLoad = (k, c) => atmos.addChunk(k, c); cw.onUnload = (k) => atmos.removeChunk(k);
   app.stage.addChild(world, atmos.fog, atmos.rain, atmos.darkSprite, night, atmos.lights, atmos.vignette, ui);
 
   const input = new Input(app.canvas);
+  input.zoomMin = ZOOM_MIN_BY_QUALITY[PRESETS[quality] ? quality : 'balanced']; input.zoom = Math.max(input.zoom, input.zoomMin);
   const sfx = new Sfx();
   const unlock = () => sfx.start(); // browsers only allow audio after a user gesture
   window.addEventListener('pointerdown', unlock); window.addEventListener('keydown', unlock);
@@ -124,6 +127,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let creating = !saved && !/[?&]char=skip/.test(location.search); // new games start at the character screen
   if (import.meta.env.DEV) (window as unknown as { __dw: () => GameState }).__dw = () => s; // test hook
   if (import.meta.env.DEV) (window as unknown as { __dwm: GameMap }).__dwm = map;
+  if (import.meta.env.DEV) (window as unknown as { __dwapp: Application; __dwobjects: Container }).__dwapp = app;
   if (import.meta.env.DEV) (window as unknown as { __dwr: () => { x: number; y: number } }).__dwr = () => ({ x: pPuppet.container.x, y: pPuppet.container.y });
   const lookOf = () => SURVIVORS[s.player.look] ?? SURVIVORS[0];
   /** The player's figure: layered Blender sprites from the creator, or the numbered survivor for older saves. */
@@ -142,9 +146,14 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
-  let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
+  let interactQ = false, flash = 0, shakeT = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
-  const save = () => { if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
+  let saveWarned = false;
+  const save = () => {
+    if (s.dead) { store.removeItem(SAVE_KEY); return; }
+    if (rw) s.edits = rw.exportDiffs();
+    if (!store.setItem(SAVE_KEY, serialize(s)) && !saveWarned) { saveWarned = true; toast('Cannot save: browser storage is full or blocked. Progress is lost if you close the game.'); }
+  };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
@@ -175,10 +184,11 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const handle = (ev: ReturnType<typeof step>) => {
     for (const e of ev) {
       if (e.t === 'swing') { sfx.swing(); pAnim.trigger('swing'); }
-      else if (e.t === 'hit') sfx.hit();
+      else if (e.t === 'hit') { sfx.hit(); ents.hit(e.x, e.y); }
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
       else if (e.t === 'smash') { sfx.windowSmash(); }
+      else if (e.t === 'pulse') sfx.pulse(e.kind, Math.hypot(e.x - s.player.x, e.y - s.player.y));
       else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
       if (e.t === 'loot') {
         sfx.loot();
@@ -186,7 +196,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         toast(txt ? `Found ${txt}` : 'Empty');
       } else if (e.t === 'msg') { toast(e.text); if (e.text.startsWith('Used')) sfx.use(); }
       else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
-      else if (e.t === 'hurt') { flash = 0.35; sfx.hurt(); pAnim.trigger('hurt'); }
+      else if (e.t === 'hurt') { flash = 0.35; shakeT = SHAKE_SECS; sfx.hurt(); pAnim.trigger('hurt'); }
       else if (e.t === 'death') { toast('You died'); save(); sfx.death(); }
     }
   };
@@ -225,6 +235,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if ((p.driving > 0) !== wasDriving) { wasDriving = p.driving > 0; sfx.carDoor(); }
     if (wasDriving) { const car = s.cars.find((c) => c.id === p.driving); sfx.setEngine(!!car, car ? Math.min(1, Math.abs(car.speed) / 12) : 0); } else if (engineOn) sfx.setEngine(false);
     engineOn = wasDriving;
+    { const drv = wasDriving ? s.cars.find((c) => c.id === p.driving) : undefined; sfx.setMotor(drv ? Math.min(1, Math.abs(drv.speed) / TUNING.carSpeed) : null); }
+    { let gd = Infinity; for (const g of s.generators) if (g.on) gd = Math.min(gd, Math.hypot(g.x - p.x, g.y - p.y)); sfx.setGenerator(gd); }
     if ((fireT -= frameDt) <= 0) { fireT = 0.3; let fd = Infinity; for (const f of s.fires) if (f.lit) fd = Math.min(fd, Math.hypot(f.x - p.x, f.y - p.y)); sfx.setCampfire(fd); }
     if ((bashT -= frameDt) <= 0) { let hp = 0, near = false; for (const b of s.barricades) { hp += b.hp; if (Math.hypot(b.x - p.x, b.y - p.y) < 14) near = true; } if (near && s.barricades.length === lastBarN && hp < lastBarHp - 0.01) { sfx.doorBash(); bashT = 0.6; } lastBarHp = hp; lastBarN = s.barricades.length; }
     groanT -= frameDt;
@@ -259,28 +271,30 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     cam = { x: cam.x + (sp.x + lookX - cam.x) * k, y: cam.y + (sp.y + lookY - cam.y) * k };
     const carTarget = p.driving ? 1 - 0.4 * Math.min(1, Math.abs(s.cars.find((c) => c.id === p.driving)?.speed ?? 0) / TUNING.carSpeed) : 1; // a fast car pulls the camera back so you see the road ahead
     carZ += (carTarget - carZ) * (1 - Math.exp(-2 * frameDt));
-    world.scale.set(input.zoom * carZ);
+    const zz = Math.max(input.zoom * carZ, input.zoomMin); // the speeding-car pull-back never goes below the zoom floor: scene cost grows with the square of the zoom-out
+    world.scale.set(zz);
     { // stream chunks around the camera: tiles covered by the screen, plus a margin
-      const zz = input.zoom * carZ, ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
+      const ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
       const tc0 = performance.now(), n0 = cw.loaded;
       cw.update(ct.x, ct.y, a, 1);
       if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
-    world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom * carZ), snap(app.screen.height / 2 - cam.y * input.zoom * carZ));
+    const sh = shakeT > 0 ? SHAKE_PX : 0; shakeT = Math.max(0, shakeT - frameDt); // hurt: a 4 px, 120 ms camera shake
+    world.position.set(snap(app.screen.width / 2 - cam.x * zz + (sh ? (Math.random() * 2 - 1) * sh : 0)), snap(app.screen.height / 2 - cam.y * zz + (sh ? (Math.random() * 2 - 1) * sh : 0)));
 
-    night.clear();
     const dk = darkness(s);
-    night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
+    const grade: { color: number; alpha: number }[] = [{ color: 0x3a4a5a, alpha: 0.14 }]; // overcast grade
     { const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, tw = ph > 0.5 && ph < 0.72 ? Math.sin((ph - 0.5) / 0.22 * Math.PI) : ph > 0.93 || ph < 0.04 ? Math.sin(((ph + (ph < 0.5 ? 1 : 0)) - 0.93) / 0.11 * Math.PI) : 0; // dusk and dawn: warm low sun
-      if (tw > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xc8782a, alpha: tw * 0.16 }); }
+      if (tw > 0) grade.push({ color: 0xc8782a, alpha: tw * 0.16 }); }
     atmos.renderDark(dk, world, p.x, p.y, s.fires.length ? s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })) : NO_FIRES);
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
     sfx.setNight(dk); sfx.setRain(Math.min(1, precip(s)));
     flash = Math.max(0, flash - frameDt);
-    if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
+    if (flash > 0) grade.push({ color: 0xaa0000, alpha: flash });
+    { const g = flattenLayers(grade); night.tint = g.color; night.alpha = g.alpha; night.width = app.screen.width; night.height = app.screen.height; }
     ui.clear();
     const v = input.stickView;
     if (v.active) {

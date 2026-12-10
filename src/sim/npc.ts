@@ -83,7 +83,7 @@ export function tickNpcs(s: GameState, m: GameMap, dt: number, ev: GameEvent[]) 
     for (const z of s.zombies) {
       const d = Math.hypot(z.x - n.x, z.y - n.y);
       if (d < 0.8 && z.stun <= 0) { n.hp -= 9 * dt; }
-      else if (d < 5 && z.mode !== 'chase' && d > 0.8) { z.x += ((n.x - z.x) / d) * 0.9 * dt; z.y += ((n.y - z.y) / d) * 0.9 * dt; }
+      else if (d < 5 && z.mode !== 'chase' && d > 0.8) { const k = moveWithCollision(m, z.x, z.y, ((n.x - z.x) / d) * 0.9 * dt, ((n.y - z.y) / d) * 0.9 * dt, 0.28); z.x = k.x; z.y = k.y; } // drawn to them, but never through a wall
     }
     if (n.hp <= 0) continue;
     let dx = 0, dy = 0, sp = 0;
@@ -108,6 +108,11 @@ export function tickNpcs(s: GameState, m: GameMap, dt: number, ev: GameEvent[]) 
       if (Math.hypot(k.x - n.x, k.y - n.y) < sp * dt * 0.25 && n.mode === 'wander') n.mode = 'idle'; // bumped into something
       n.x = k.x; n.y = k.y;
     }
+  }
+  // an infected an ally has beaten to 0 hp dies like any other (the player's own kills are handled in step.ts)
+  if (s.zombies.some((z) => z.hp <= 0)) {
+    const dead = s.zombies.filter((z) => z.hp <= 0); s.zombies = s.zombies.filter((z) => z.hp > 0);
+    for (const z of dead) { s.kills++; ev.push({ t: 'hit', x: z.x, y: z.y }, { t: 'kill', x: z.x, y: z.y }); }
   }
   // the fallen leave a bag of what they carried
   for (const n of npcs.filter((q) => q.hp <= 0)) {

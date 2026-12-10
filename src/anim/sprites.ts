@@ -35,17 +35,25 @@ export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip;
 export interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
 const atlases = new Map<string, Atlas>();
 const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', 'lunge'];
+const loading = new Map<string, Promise<void>>();
+/** Load atlases by id. Concurrent calls for the same id (the creator preview asks on every click) share one load instead of parsing the same sheet twice. */
 export async function loadCharAtlases(ids: string[]): Promise<void> {
-  await Promise.all(ids.filter((id) => !atlases.has(id)).map(async (id) => {
-    try {
-      const tex = await Assets.load<Texture>(`${import.meta.env.BASE_URL}chars/${id}.png`);
-      const data = await (await fetch(`${import.meta.env.BASE_URL}chars/${id}.json`)).json();
-      const sheet = new Spritesheet(tex, data); await sheet.parse();
-      const len = new Map<Clip, number>();
-      for (const c of CLIPS) { let n = 0; while (sheet.textures[`${c}_S_${String(n).padStart(2, '0')}`]) n++; len.set(c, n); }
-      atlases.set(id, { sheet, len });
-    } catch { /* atlas missing: the puppet is used instead */ }
+  await Promise.all(ids.filter((id) => !atlases.has(id)).map((id) => {
+    let job = loading.get(id);
+    if (!job) { job = loadOne(id).finally(() => loading.delete(id)); loading.set(id, job); }
+    return job;
   }));
+}
+async function loadOne(id: string): Promise<void> {
+  try {
+    const tex = await Assets.load<Texture>(`${import.meta.env.BASE_URL}chars/${id}.png`);
+    const res = await fetch(`${import.meta.env.BASE_URL}chars/${id}.json`);
+    if (!res.ok) throw new Error(`${id}.json ${res.status}`);
+    const sheet = new Spritesheet(tex, await res.json()); await sheet.parse();
+    const len = new Map<Clip, number>();
+    for (const c of CLIPS) { let n = 0; while (sheet.textures[`${c}_S_${String(n).padStart(2, '0')}`]) n++; len.set(c, n); }
+    atlases.set(id, { sheet, len });
+  } catch { /* atlas missing: the puppet is used instead */ }
 }
 export const getAtlas = (id: string): Atlas | undefined => atlases.get(id);
 export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();

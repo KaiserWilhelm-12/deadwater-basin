@@ -16,8 +16,10 @@ export class Interp {
     put('p', s.player);
     for (const z of s.zombies) put(`z${z.id}`, z);
     for (const c of s.cars) put(`c${c.id}`, c);
-    if (this.prev.size > s.zombies.length + s.cars.length + 80) { // forget the dead
-      const live = new Set(['p', ...s.zombies.map((z) => `z${z.id}`), ...s.cars.map((c) => `c${c.id}`)]);
+    const npcs = s.npcs ?? [];
+    for (const n of npcs) put(`n${n.id}`, n);
+    if (this.prev.size > s.zombies.length + s.cars.length + npcs.length + 80) { // forget the dead
+      const live = new Set(['p', ...s.zombies.map((z) => `z${z.id}`), ...s.cars.map((c) => `c${c.id}`), ...npcs.map((n) => `n${n.id}`)]);
       for (const k of this.prev.keys()) if (!live.has(k)) this.prev.delete(k);
     }
   }

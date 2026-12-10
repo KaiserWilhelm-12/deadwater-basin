@@ -34,17 +34,25 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
     const cv = ref.current!, ctx = cv.getContext('2d')!;
     const v = view.current;
     if (!v.init) { const p = info.player(); v.cx = p.x; v.cy = p.y; v.init = true; }
-    let raf = 0, drag: { x: number; y: number } | null = null, pinch = 0;
+    let raf = 0, drag: { x: number; y: number } | null = null, pinch = 0, dirty = true, last = 0, fogAt = -1e9;
     const pts = new Map<number, { x: number; y: number }>();
+    // unexplored fog: one pixel per 32-tile cell in an offscreen canvas, scaled up when drawn (instead of up to 25,600 fillRects every frame); rebuilt at most once a second
+    const cpr = Math.max(1, info.size >> 5), fog = document.createElement('canvas'), fctx = fog.getContext('2d')!;
+    fog.width = fog.height = cpr;
+    const buildFog = () => {
+      const seen = info.seen(), im = fctx.createImageData(cpr, cpr), a = im.data;
+      for (let i = 0; i < cpr * cpr; i++) if (!seen[i]) { a[i * 4] = 8; a[i * 4 + 1] = 12; a[i * 4 + 2] = 10; a[i * 4 + 3] = 184; }
+      fctx.putImageData(im, 0, 0); fogAt = performance.now();
+    };
     const draw = () => {
-      const W = (cv.width = cv.clientWidth), H = (cv.height = cv.clientHeight);
+      const W = cv.clientWidth, H = cv.clientHeight;
+      if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } // resizing clears and reallocates the canvas: only when the size really changed
       ctx.fillStyle = '#0b100e'; ctx.fillRect(0, 0, W, H);
       ctx.imageSmoothingEnabled = false;
       const z = v.zoom, ox = W / 2 - v.cx * z, oy = H / 2 - v.cy * z;
       ctx.drawImage(info.img, ox, oy, info.size * z, info.size * z);
-      const cpr = info.size / 32, seen = info.seen();
-      ctx.fillStyle = 'rgba(8,12,10,0.72)';
-      for (let cy = 0; cy < cpr; cy++) for (let cx = 0; cx < cpr; cx++) if (!seen[cy * cpr + cx]) ctx.fillRect(ox + cx * 32 * z, oy + cy * 32 * z, 32 * z + 0.5, 32 * z + 0.5);
+      const seen = info.seen();
+      ctx.drawImage(fog, ox, oy, info.size * z, info.size * z);
       ctx.strokeStyle = 'rgba(230,240,235,0.16)'; ctx.fillStyle = 'rgba(230,240,235,0.5)'; ctx.font = '10px monospace'; ctx.textAlign = 'left';
       for (let k = 0; k <= info.size / 256; k++) { // 250 m sector grid, columns A.. and rows 1..
         ctx.beginPath(); ctx.moveTo(ox + k * 256 * z, oy); ctx.lineTo(ox + k * 256 * z, oy + info.size * z); ctx.moveTo(ox, oy + k * 256 * z); ctx.lineTo(ox + info.size * z, oy + k * 256 * z); ctx.stroke();
@@ -61,18 +69,20 @@ function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
       ctx.beginPath(); ctx.arc(px, py, 5, 0, 7); ctx.fill();
       ctx.strokeStyle = '#e6c24a'; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + pl.fx * 14, py + pl.fy * 14); ctx.stroke();
       ctx.fillStyle = '#9ad'; for (const c of info.cars()) { const cxp = Math.floor(c.x / 32), cyp = Math.floor(c.y / 32); if (seen[cyp * cpr + cxp]) ctx.fillRect(ox + c.x * z - 2, oy + c.y * z - 2, 4, 4); }
-      raf = requestAnimationFrame(draw);
     };
-    draw();
-    const down = (e: PointerEvent) => { cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY }; };
+    // the game runs on behind the map, so the player dot is refreshed a few times a second; touch and wheel redraw at once
+    const loop = (now: number) => { if (dirty || now - last > 250) { dirty = false; last = now; if (now - fogAt > 1000) buildFog(); draw(); } raf = requestAnimationFrame(loop); };
+    loop(performance.now());
+    const down = (e: PointerEvent) => { dirty = true; cv.setPointerCapture(e.pointerId); pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); drag = { x: e.clientX, y: e.clientY }; };
     const move = (e: PointerEvent) => {
       if (!pts.has(e.pointerId)) return;
+      dirty = true;
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pts.size >= 2) { const [a, b] = [...pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y); if (pinch) v.zoom = Math.min(3, Math.max(0.12, v.zoom * (d / pinch))); pinch = d; drag = null; }
       else if (drag) { v.cx -= (e.clientX - drag.x) / v.zoom; v.cy -= (e.clientY - drag.y) / v.zoom; drag = { x: e.clientX, y: e.clientY }; }
     };
     const up = (e: PointerEvent) => { pts.delete(e.pointerId); pinch = 0; drag = pts.size === 1 ? { ...[...pts.values()][0] } : null; };
-    const wheel = (e: WheelEvent) => { e.preventDefault(); v.zoom = Math.min(3, Math.max(0.12, v.zoom * Math.exp(-e.deltaY * 0.002))); };
+    const wheel = (e: WheelEvent) => { e.preventDefault(); dirty = true; v.zoom = Math.min(3, Math.max(0.12, v.zoom * Math.exp(-e.deltaY * 0.002))); };
     cv.addEventListener('pointerdown', down); cv.addEventListener('pointermove', move); cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('wheel', wheel, { passive: false });
     return () => { cancelAnimationFrame(raf); cv.removeEventListener('pointerdown', down); cv.removeEventListener('pointermove', move); cv.removeEventListener('pointerup', up); cv.removeEventListener('pointercancel', up); cv.removeEventListener('wheel', wheel); };
   }, [info]);

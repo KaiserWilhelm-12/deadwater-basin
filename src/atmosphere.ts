@@ -15,7 +15,7 @@ function radialTexture(stops: [number, string][], size = 128): Texture {
   return Texture.from(c);
 }
 
-const RAIN_COUNT: Record<string, number> = { battery: 45, balanced: 100, high: 180 };
+const RAIN_COUNT: Record<string, number> = { battery: 45, balanced: 60, high: 180 };
 
 /** Rain, puddle ripples, fog, lamp/window light pools and the vignette. Light is additive sprites (no screen filters: iPad fill-rate). */
 export class Atmosphere {
@@ -48,7 +48,7 @@ export class Atmosphere {
     if (!this.darkRT || this.darkRT.width !== rw || this.darkRT.height !== rh) {
       this.darkRT?.destroy(true); this.darkRT = RenderTexture.create({ width: rw, height: rh });
       this.darkSprite.texture = this.darkRT; this.darkC.addChild(this.darkBg);
-      this.holeTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]);
+      this.holeTex ??= radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]); // size-independent: built once, not on every rotation
     }
     this.darkSprite.width = W; this.darkSprite.height = H;
     this.darkBg.clear().rect(0, 0, W, H).fill({ color: 0x03050c, alpha: Math.min(0.9, dk * 0.92) });
@@ -89,8 +89,8 @@ export class Atmosphere {
     this.lights.alpha = 0;
     const n = rainOn ? RAIN_COUNT[quality] ?? 100 : 0;
     for (let i = 0; i < n; i++) this.streaks.push({ x: Math.random() * 2000, y: Math.random() * 1200, l: 10 + Math.random() * 12, v: 700 + Math.random() * 400 });
-    for (let i = 0; i < 7; i++) {
-      const s = new Sprite(glow); s.anchor.set(0.5); s.tint = PAL.fog; s.alpha = 0.1; s.scale.set(5 + Math.random() * 4);
+    for (let i = 0; i < 3; i++) { // three big puffs: fog is fill-rate, not detail
+      const s = new Sprite(glow); s.anchor.set(0.5); s.tint = PAL.fog; s.alpha = 0.1; s.scale.set(3 + Math.random() * 2);
       s.position.set(Math.random() * 1600, Math.random() * 900);
       this.fog.addChild(s); this.fogPuffs.push({ s, vx: 8 + Math.random() * 14 });
     }
