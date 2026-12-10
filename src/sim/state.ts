@@ -83,7 +83,7 @@ export type GameEvent =
 export const SAVE_VERSION = 4;
 export const START = { x: 8.5, y: 9.5 };
 
-function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
+export function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
   const items: Partial<Record<ItemId, number>> = {};
   const table = (kind && LOOT_BY_KIND[kind]) || LOOT_TABLE;
   const total = table.reduce((a, r) => a + r[1], 0);
@@ -194,7 +194,7 @@ export function applyCharacter(s: GameState, ch: Character) {
 
 export function createState(m: GameMap, seed: number, ch?: Character): GameState {
   const s: GameState = {
-    version: SAVE_VERSION, rng: seed, time: 0.1 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
+    version: SAVE_VERSION, rng: seed, time: 0.05 * TUNING.dayLength, kills: 0, dead: false, nextId: 1, spawnT: 0,
     player: { x: START.x, y: START.y, hp: TUNING.playerMaxHp, hunger: 100, thirst: 100, fx: 0, fy: 1, atkCd: 0, hurtT: 0, look: 0, driving: 0, wounds: [], infection: 0, skills: newSkills(), traits: [] },
     inv: { canned: 1, water: 1, bat: 1 }, weapon: 'bat', containers: [], zombies: [], noises: [], barricades: [], generators: [], cars: [], fires: [], crates: [], plots: [], cond: {},
     map: m.id ?? 'town', seeded: {}, looted: {}, carsDone: {}, cullN: 0,
