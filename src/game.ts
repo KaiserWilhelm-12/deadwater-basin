@@ -37,6 +37,7 @@ const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.78, high: 1
 const NO_FIRES: { x: number; y: number; r: number }[] = [];
 const SAVE_KEY = 'deadwater.save.v1';
 const QUALITY_KEY = 'deadwater.quality';
+const SHAKE_SECS = 0.12, SHAKE_PX = 4;
 
 export interface Hud {
   hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
@@ -145,7 +146,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
-  let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
+  let interactQ = false, flash = 0, shakeT = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
   let saveWarned = false;
   const save = () => {
@@ -183,10 +184,11 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const handle = (ev: ReturnType<typeof step>) => {
     for (const e of ev) {
       if (e.t === 'swing') { sfx.swing(); pAnim.trigger('swing'); }
-      else if (e.t === 'hit') sfx.hit();
+      else if (e.t === 'hit') { sfx.hit(); ents.hit(e.x, e.y); }
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
       else if (e.t === 'smash') { sfx.windowSmash(); }
+      else if (e.t === 'pulse') sfx.pulse(e.kind, Math.hypot(e.x - s.player.x, e.y - s.player.y));
       else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
       if (e.t === 'loot') {
         sfx.loot();
@@ -194,7 +196,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         toast(txt ? `Found ${txt}` : 'Empty');
       } else if (e.t === 'msg') { toast(e.text); if (e.text.startsWith('Used')) sfx.use(); }
       else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
-      else if (e.t === 'hurt') { flash = 0.35; sfx.hurt(); pAnim.trigger('hurt'); }
+      else if (e.t === 'hurt') { flash = 0.35; shakeT = SHAKE_SECS; sfx.hurt(); pAnim.trigger('hurt'); }
       else if (e.t === 'death') { toast('You died'); save(); sfx.death(); }
     }
   };
@@ -233,6 +235,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if ((p.driving > 0) !== wasDriving) { wasDriving = p.driving > 0; sfx.carDoor(); }
     if (wasDriving) { const car = s.cars.find((c) => c.id === p.driving); sfx.setEngine(!!car, car ? Math.min(1, Math.abs(car.speed) / 12) : 0); } else if (engineOn) sfx.setEngine(false);
     engineOn = wasDriving;
+    { const drv = wasDriving ? s.cars.find((c) => c.id === p.driving) : undefined; sfx.setMotor(drv ? Math.min(1, Math.abs(drv.speed) / TUNING.carSpeed) : null); }
+    { let gd = Infinity; for (const g of s.generators) if (g.on) gd = Math.min(gd, Math.hypot(g.x - p.x, g.y - p.y)); sfx.setGenerator(gd); }
     if ((fireT -= frameDt) <= 0) { fireT = 0.3; let fd = Infinity; for (const f of s.fires) if (f.lit) fd = Math.min(fd, Math.hypot(f.x - p.x, f.y - p.y)); sfx.setCampfire(fd); }
     if ((bashT -= frameDt) <= 0) { let hp = 0, near = false; for (const b of s.barricades) { hp += b.hp; if (Math.hypot(b.x - p.x, b.y - p.y) < 14) near = true; } if (near && s.barricades.length === lastBarN && hp < lastBarHp - 0.01) { sfx.doorBash(); bashT = 0.6; } lastBarHp = hp; lastBarN = s.barricades.length; }
     groanT -= frameDt;
@@ -276,7 +280,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
-    world.position.set(snap(app.screen.width / 2 - cam.x * zz), snap(app.screen.height / 2 - cam.y * zz));
+    const sh = shakeT > 0 ? SHAKE_PX : 0; shakeT = Math.max(0, shakeT - frameDt); // hurt: a 4 px, 120 ms camera shake
+    world.position.set(snap(app.screen.width / 2 - cam.x * zz) + (sh ? (Math.random() * 2 - 1) * sh : 0), snap(app.screen.height / 2 - cam.y * zz) + (sh ? (Math.random() * 2 - 1) * sh : 0));
 
     const dk = darkness(s);
     const grade: { color: number; alpha: number }[] = [{ color: 0x3a4a5a, alpha: 0.14 }]; // overcast grade

@@ -217,7 +217,7 @@ function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, 
   car.x = n.x; car.y = n.y; p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy;
   if (car.speed > 0.4) {
     car.fuel -= TUNING.carBurn * dt; car.noiseT -= dt;
-    if (car.noiseT <= 0) { car.noiseT = TUNING.carNoiseEvery; s.noises.push({ x: car.x, y: car.y, r: TUNING.carNoiseR, t: 0.8 }); }
+    if (car.noiseT <= 0) { car.noiseT = TUNING.carNoiseEvery; s.noises.push({ x: car.x, y: car.y, r: TUNING.carNoiseR, t: 0.8 }); ev.push({ t: 'pulse', kind: 'car', x: car.x, y: car.y }); }
   }
   if (car.speed >= TUNING.carHitSpeed)
     for (const z of [...s.zombies]) if (dist(z, car.x, car.y) < 0.95) {
@@ -235,7 +235,7 @@ export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: n
   for (const g of s.generators) {
     if (!g.on) continue;
     g.fuel -= dt; g.t -= dt;
-    if (g.t <= 0) { g.t = TUNING.genNoiseEvery; s.noises.push({ x: g.x, y: g.y, r: TUNING.genNoiseR, t: 1 }); }
+    if (g.t <= 0) { g.t = TUNING.genNoiseEvery; s.noises.push({ x: g.x, y: g.y, r: TUNING.genNoiseR, t: 1 }); ev.push({ t: 'pulse', kind: 'gen', x: g.x, y: g.y }); }
     if (g.fuel <= 0) { g.fuel = 0; g.on = false; ev.push(msg('Generator ran dry')); }
   }
   const broken = s.barricades.filter((b) => b.hp <= 0);

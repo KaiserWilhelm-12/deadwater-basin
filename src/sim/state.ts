@@ -78,6 +78,7 @@ export type GameEvent =
   | { t: 'shot'; x0: number; y0: number; x1: number; y1: number }
   | { t: 'msg'; text: string }
   | { t: 'smash'; x: number; y: number }
+  | { t: 'pulse'; kind: 'gen' | 'car'; x: number; y: number }
   | { t: 'death' };
 
 export const SAVE_VERSION = 4;
