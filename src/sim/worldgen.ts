@@ -476,8 +476,9 @@ export class RegionWorld implements ChunkSource {
   }
   buildingsNear(x: number, y: number, r: number): Building[] {
     const out: Building[] = [], seen = new Set<number>();
-    for (let cy = Math.max(0, (y - r - 40) >> 6); cy <= Math.min(CPR - 1, (y + r + 40) >> 6); cy++)
-      for (let cx = Math.max(0, (x - r - 40) >> 6); cx <= Math.min(CPR - 1, (x + r + 40) >> 6); cx++)
+    // a chunk lists every building that overlaps it, so only the chunks under the query square are needed (a wider scan only generates chunks early)
+    for (let cy = Math.max(0, Math.floor(y - r - 1) >> 6); cy <= Math.min(CPR - 1, Math.floor(y + r) >> 6); cy++)
+      for (let cx = Math.max(0, Math.floor(x - r - 1) >> 6); cx <= Math.min(CPR - 1, Math.floor(x + r) >> 6); cx++)
         for (const b of this.get(cx, cy).buildings) if (!seen.has(b.id!) && x >= b.x - r && x < b.x + b.w + r && y >= b.y - r && y < b.y + b.h + r) { seen.add(b.id!); out.push(b); }
     return out;
   }
