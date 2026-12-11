@@ -9,17 +9,18 @@ import { planEnter, planWorldItem, WORLD_ITEMS, WorldItem } from './base';
 import { planCraft } from './craft';
 import { planFish, planForage, xpGain } from './homestead';
 import { planTap } from './utilities';
+import { planReload } from './combat';
 import type { GameEvent, GameState } from './state';
 
-export type ActKind = 'eat' | 'drink' | 'pills' | 'bandage' | 'splint' | 'craft' | 'cook' | 'search' | 'repair' | 'refuel' | 'build' | 'place' | 'plant' | 'forage' | 'fish' | 'tap' | 'enter';
+export type ActKind = 'eat' | 'drink' | 'pills' | 'bandage' | 'splint' | 'craft' | 'cook' | 'search' | 'repair' | 'refuel' | 'build' | 'place' | 'plant' | 'forage' | 'fish' | 'tap' | 'enter' | 'reload';
 /** What started the action; re-planned at completion, so the world may have changed in between. */
-export type ActSrc = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n: number } | { t: 'search'; cid: number } | { t: 'fish' } | { t: 'forage' } | { t: 'tap' } | { t: 'enter'; car: number };
+export type ActSrc = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n: number } | { t: 'search'; cid: number } | { t: 'fish' } | { t: 'forage' } | { t: 'tap' } | { t: 'enter'; car: number } | { t: 'reload' };
 export interface Act { src: ActSrc; kind: ActKind; label: string; t: number; dur: number }
 /** An action that cannot happen (err: '' means fail quietly), or how long it takes and its effect, applied once at the end. */
 export type Plan = { err: string } | { kind: ActKind; label: string; secs: number; apply: () => GameEvent[] };
 
 /** Small things you can do on the move, at a walk. Everything else stops when you move. */
-export const MOBILE = new Set<ActKind>(['eat', 'drink', 'pills']);
+export const MOBILE = new Set<ActKind>(['eat', 'drink', 'pills', 'reload']);
 
 const msg = (text: string): GameEvent => ({ t: 'msg', text });
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -33,6 +34,7 @@ export function planOf(s: GameState, m: GameMap, src: ActSrc): Plan {
     case 'forage': return planForage(s, m);
     case 'tap': return planTap(s, m);
     case 'enter': return planEnter(s, src.car);
+    case 'reload': return planReload(s);
   }
 }
 
@@ -59,7 +61,7 @@ export function cancelAct(s: GameState, ev: GameEvent[], why?: string) {
 export function tickAct(s: GameState, m: GameMap, dt: number, moveMag: number, attack: boolean, ev: GameEvent[]) {
   const p = s.player, a = p.act; if (!a) return;
   if (s.dead || p.driving) { p.act = undefined; return; }
-  if (attack) return cancelAct(s, ev);
+  if (attack && a.kind !== 'reload') return cancelAct(s, ev); // a held trigger waits for the reload it started
   if (moveMag > 0.2 && !MOBILE.has(a.kind)) return cancelAct(s, ev, `Stopped ${a.label.toLowerCase()}`);
   a.t += dt;
   if (a.t < a.dur) return;

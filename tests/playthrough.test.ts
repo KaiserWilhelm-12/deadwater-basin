@@ -12,7 +12,7 @@ function bot(seed: number, minutes: number) {
   const m = generateMap(), s = createState(m, seed);
   applyCharacter(s, { name: '', profession: 'officer', traits: ['fit', 'strong'], app: randomAppearance(() => ((seed = (seed * 16807) % 2147483647) / 2147483647)) });
   equip(s, 'bat'); let looted = 0, crafted = 0, healed = 0; let route: { x: number; y: number }[] = [];
-  const stats = { maxZ: 0, minHp: 1e9 };
+  const stats = { maxZ: 0, minHp: 1e9 }; let lastSave = serialize(s);
   for (let i = 0; i < (minutes * 60) / TUNING.dt && !s.dead; i++) {
     const p = s.player; let mx = 0, my = 0, attack = false;
     if (i % 30 === 0) { // think twice a second
@@ -33,21 +33,22 @@ function bot(seed: number, minutes: number) {
       if (p.wounds.some((w) => !w.dressed) && (s.inv.bandage ?? 0) > 0) { useItem(s, 'bandage', m); healed++; }
       if ((s.inv.rag ?? 0) >= 2 && craft(s, 'bandage').length) crafted++;
     }
+    if (i % 600 === 0 && !s.dead) lastSave = serialize(s); // a dead run has no save to load, so the round trip uses the last one taken alive
     step(s, m, { mx, my, attack, interact: false }); stats.maxZ = Math.max(stats.maxZ, s.zombies.length); stats.minHp = Math.min(stats.minHp, p.hp);
   }
-  return { s, m, looted, crafted, healed, stats };
+  return { s, m, looted, crafted, healed, stats, lastSave };
 }
 
 describe('scripted playthrough', () => {
   it('twenty minutes: no NaN, bounded horde, sane inventory, survives a save round trip', () => {
-    const { s, looted, stats } = bot(7, 20);
+    const { s, looted, stats, lastSave } = bot(7, 20);
     console.log(`day ${Math.floor(s.time / TUNING.dayLength) + 1}, t=${Math.round(s.time)}s, dead=${s.dead}, kills=${s.kills}, looted=${looted}, maxZ=${stats.maxZ}, hp=${Math.round(s.player.hp)}, save=${(serialize(s).length / 1024).toFixed(0)} KB`);
     for (const v of [s.player.x, s.player.y, s.player.hp, s.player.hunger, s.player.thirst, s.time]) expect(Number.isFinite(v)).toBe(true);
     expect(s.zombies.length).toBeLessThanOrEqual(TUNING.zombieCap + 40);
     for (const [id, n] of Object.entries(s.inv)) { expect(n).toBeGreaterThanOrEqual(0); expect(ITEMS[id as ItemId]).toBeDefined(); }
     expect(looted).toBeGreaterThan(0);
     expect(serialize(s).length).toBeLessThan(2_000_000);
-    const back = deserialize(serialize(s))!; expect(back.player.app).toEqual(s.player.app); expect(back.inv).toEqual(s.inv); expect(back.kills).toBe(s.kills); expect(back.player.traits).toEqual(['fit', 'strong']);
+    const back = deserialize(lastSave), was = JSON.parse(lastSave); expect(back).not.toBeNull(); expect(back!.player.app).toEqual(was.player.app); expect(back!.inv).toEqual(was.inv); expect(back!.kills).toBe(was.kills); expect(back!.player.traits).toEqual(['fit', 'strong']);
   }, 120_000);
   it('is deterministic for a seed', () => { const a = bot(3, 3), b = bot(3, 3); expect(serialize(a.s)).toBe(serialize(b.s)); });
 });

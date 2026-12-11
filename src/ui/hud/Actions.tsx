@@ -1,5 +1,6 @@
 import type { Controller, Hud } from '../../game';
 import { Icon } from '../Icon';
+import { WEAPONS } from '../../sim/items';
 
 /** Phones and tablets: no key chips, no keyboard prompt (the action button carries the label). */
 export const touchOnly = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -38,6 +39,7 @@ export function ActionBar({ hud, ctl, pack, craft, togglePack, toggleCraft }: Ba
       <Act icon="act/craft" label="Craft" k="C" on={craft} toggle onDown={toggleCraft} />
       <Act icon="act/sneak" label={hud.sneak ? 'Sneaking' : 'Sneak'} k="X" on={hud.sneak} toggle onDown={() => ctl().toggleSneak()} />
       <Act icon={hud.ctx ? 'act/use' : 'act/loot'} label={c?.text ?? 'Search'} k="E" on={!!c?.live} cls={`hud-use${c?.live ? '' : ' dim'}`} onDown={() => ctl().interact()} />
+      {hud.weapon === 'pistol' && hud.mag < (WEAPONS.pistol.mag ?? 0) && (hud.inv.ammo ?? 0) > 0 && !hud.act && <Act icon="item/ammo" label="Reload" k="R" onDown={() => ctl().reload()} />}
       <button className="dw-btn hud-act hud-attack" onPointerDown={() => ctl().attackHeld(true)} onPointerUp={() => ctl().attackHeld(false)}
         onPointerCancel={() => ctl().attackHeld(false)} onPointerLeave={() => ctl().attackHeld(false)}>
         <Icon id="act/attack" size={48} />

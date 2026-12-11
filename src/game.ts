@@ -38,7 +38,7 @@ const SAVE_KEY = 'deadwater.save.v1';
 const QUALITY_KEY = 'deadwater.quality';
 
 export interface Hud {
-  hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId;
+  hp: number; stamina: number; hunger: number; thirst: number; inv: Partial<Record<ItemId, number>>; weapon: WeaponId; /** Rounds in the pistol's magazine. */ mag: number;
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
   place: string; attribution: string; creating: boolean;
@@ -56,7 +56,7 @@ export interface MapInfo {
   player: () => { x: number; y: number; fx: number; fy: number }; seen: () => Record<string, 1>; cars: () => { x: number; y: number }[]; attribution: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; pedal(which: 'throttle' | 'brake' | 'handbrake', on: boolean): void; engine(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; reload(): void; pedal(which: 'throttle' | 'brake' | 'handbrake', on: boolean): void; engine(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
   create(ch: Character): void; take(cid: number, id: ItemId): void; crateMove(id: ItemId, toCrate: boolean): void; drop(id: ItemId): void;
 }
 
@@ -160,6 +160,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     crateMove: (id, toCrate) => { const c = crateNear(s); if (c) crateMove(s, c.id, id, toCrate); },
     craft: (id, n) => { cmdQ = { t: 'craft', id, n }; },
     cancel: () => { cmdQ = { t: 'cancel' }; },
+    reload: () => { cmdQ = { t: 'reload' }; },
     pedal: (which, on) => { input.pedals = { ...input.pedals, [which]: on }; },
     engine: () => { cmdQ = { t: 'engine' }; },
     cycleQuality: () => { const k = Object.keys(PRESETS); store.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
@@ -173,7 +174,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, f: () => { if (s.player.driving) ctl.engine(); }, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
     ...Object.fromEntries([4, 5, 6, 7, 8, 9].map((n) => [String(n), () => { const slots: [string, boolean][] = [...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0).map((w) => [w, true] as [string, boolean]), ...(['kit', 'genset', 'fuel'] as const).filter((i) => (s.inv[i] ?? 0) > 0).map((i) => [i, false] as [string, boolean])]; const sl = slots[n - 4]; if (sl) { if (sl[1]) ctl.equip(sl[0] as WeaponId); else ctl.use(sl[0] as ItemId); } }])),
-    m: ctl.toggleMute, q: () => { const o = ['fists' as WeaponId, ...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0)]; ctl.equip(o[(o.indexOf(s.weapon) + 1) % o.length] as any); }, r: () => s.dead && ctl.restart(),
+    m: ctl.toggleMute, q: () => { const o = ['fists' as WeaponId, ...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0)]; ctl.equip(o[(o.indexOf(s.weapon) + 1) % o.length] as any); }, r: () => (s.dead ? ctl.restart() : ctl.reload()),
   };
   input.onKey = (k) => hotkeys[k]?.();
   const persist = () => save();
@@ -314,7 +315,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if (hudAcc >= 0.1) {
       hudAcc = 0;
       onHud({
-        hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
+        hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, mag: p.mag ?? 0, day: dayNumber(s), kills: s.kills,
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y) + (inSafehouse(s, map) ? ' · Safehouse' : ''), attribution: map.attribution ?? '', creating,
         act: p.act ? { label: p.act.label, frac: Math.min(1, p.act.t / p.act.dur) } : null,
         drive: (() => { const c = p.driving ? s.cars.find((k) => k.id === p.driving) : undefined; return c ? { name: classOf(c).name, speed: c.speed, fuel: c.fuel, tank: classOf(c).tank, engine: engineHp(c), body: c.hp ?? 100, state: engineState(c) } : null; })(),

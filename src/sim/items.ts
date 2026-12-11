@@ -61,14 +61,25 @@ export const ITEM_NAMES = Object.fromEntries(Object.entries(ITEMS).map(([k, v]) 
 export const itemWeight = (id: ItemId) => ITEMS[id].w;
 export const WEAPON_IDS: WeaponId[] = ['bat', 'knife', 'axe', 'crowbar', 'pistol'];
 
-export interface WeaponDef { dmg: number; range: number; cooldown: number; noise: number; ranged: boolean; /** Hits before it breaks (melee). */ hits: number; skill: Skill }
+/**
+ * A weapon: damage, reach (tiles) and its attack in three phases (seconds): `wind` (anticipation), `active` (the hit is decided
+ * as it begins), `recover`. `arc` is the half-angle (rad) in front that a swing covers, `knock` the shove (tiles), `stun` how
+ * long a hit staggers (0.4 s or more also breaks an infected's lunge), `stam` the stamina a swing costs, `cleave` how many it
+ * can hit at once. Firearms: rounds per magazine, reload seconds, and the spread (rad) each shot adds.
+ */
+export interface WeaponDef {
+  kind: 'unarmed' | 'blade' | 'blunt' | 'heavy' | 'firearm'; dmg: number; range: number; noise: number; ranged: boolean;
+  /** Hits before it breaks (melee). */ hits: number; skill: Skill;
+  wind: number; active: number; recover: number; arc: number; knock: number; stun: number; stam: number; cleave?: number;
+  mag?: number; reload?: number; recoil?: number;
+}
 export const WEAPONS: Record<WeaponId, WeaponDef> = {
-  fists: { dmg: 0.5, range: 1.2, cooldown: 0.6, noise: 4, ranged: false, hits: Infinity, skill: 'melee' },
-  bat: { dmg: 1.5, range: 1.6, cooldown: 0.7, noise: 7, ranged: false, hits: 120, skill: 'melee' },
-  knife: { dmg: 1.2, range: 1.2, cooldown: 0.45, noise: 3, ranged: false, hits: 80, skill: 'melee' },
-  axe: { dmg: 2.4, range: 1.8, cooldown: 0.95, noise: 9, ranged: false, hits: 150, skill: 'melee' },
-  crowbar: { dmg: 1.8, range: 1.6, cooldown: 0.8, noise: 8, ranged: false, hits: 220, skill: 'melee' },
-  pistol: { dmg: 3, range: 12, cooldown: 0.45, noise: 26, ranged: true, hits: Infinity, skill: 'shooting' },
+  fists: { kind: 'unarmed', dmg: 0.5, range: 1.1, noise: 4, ranged: false, hits: Infinity, skill: 'melee', wind: 0.12, active: 0.08, recover: 0.3, arc: 0.9, knock: 0.25, stun: 0.3, stam: 0.03 },
+  bat: { kind: 'blunt', dmg: 1.5, range: 1.6, noise: 7, ranged: false, hits: 120, skill: 'melee', wind: 0.25, active: 0.1, recover: 0.35, arc: 1.2, knock: 0.5, stun: 0.45, stam: 0.07 },
+  knife: { kind: 'blade', dmg: 1.2, range: 1.15, noise: 3, ranged: false, hits: 80, skill: 'melee', wind: 0.1, active: 0.08, recover: 0.27, arc: 0.7, knock: 0.1, stun: 0.2, stam: 0.03 },
+  axe: { kind: 'heavy', dmg: 2.4, range: 1.75, noise: 9, ranged: false, hits: 150, skill: 'melee', wind: 0.38, active: 0.12, recover: 0.45, arc: 1.0, knock: 0.6, stun: 0.5, stam: 0.11, cleave: 2 },
+  crowbar: { kind: 'blunt', dmg: 1.8, range: 1.55, noise: 8, ranged: false, hits: 220, skill: 'melee', wind: 0.28, active: 0.1, recover: 0.42, arc: 1.0, knock: 0.45, stun: 0.4, stam: 0.08 },
+  pistol: { kind: 'firearm', dmg: 3, range: 12, noise: 26, ranged: true, hits: Infinity, skill: 'shooting', wind: 0.1, active: 0.05, recover: 0.3, arc: 0.35, knock: 0.15, stun: 0.3, stam: 0, mag: 8, reload: 1.6, recoil: 0.25 },
 };
 
 /** Loot weights: [item, weight, min qty, max qty]. */

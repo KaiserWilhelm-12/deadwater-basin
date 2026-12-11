@@ -9,7 +9,7 @@ const VERB: Partial<Record<ItemId, string>> = { canned: 'eat', water: 'drink', b
 function slots(h: Hud): Slot[] {
   const s: Slot[] = [];
   for (const id of ['canned', 'water', 'bandage'] as const) s.push({ id, weapon: false, count: h.inv[id] ?? 0, qty: `${h.inv[id] ?? 0}`, active: false });
-  for (const w of WEAPON_IDS) if (h.inv[w as ItemId]) s.push({ id: w as ItemId, weapon: true, count: 1, qty: w === 'pistol' ? `${h.inv.ammo ?? 0}` : '', active: h.weapon === w, cond: h.cond[w] });
+  for (const w of WEAPON_IDS) if (h.inv[w as ItemId]) s.push({ id: w as ItemId, weapon: true, count: 1, qty: w === 'pistol' ? `${h.mag}/${h.inv.ammo ?? 0}` : '', active: h.weapon === w, cond: h.cond[w] });
   for (const id of ['kit', 'genset', 'fuel'] as const) if (h.inv[id]) s.push({ id, weapon: false, count: h.inv[id]!, qty: `${h.inv[id]}`, active: false });
   return s;
 }

@@ -54,6 +54,8 @@ describe('combat', () => {
     spawnZombie(s, 20.5, 9.5);
     s.zombies.forEach((z) => (z.hp = 1));
     step(s, map, { ...idle, attack: true });
+    expect(s.zombies.length).toBe(2); // the swing is winding up
+    run(s, 0.4);
     expect(s.zombies.length).toBe(1);
     expect(s.zombies[0].x).toBeGreaterThan(15);
     expect(s.kills).toBe(1);
@@ -66,11 +68,15 @@ describe('combat', () => {
   });
   it('pistol uses ammo; no ammo falls back', () => {
     const s = fresh();
-    s.inv.pistol = 1; s.inv.ammo = 1; equip(s, 'pistol');
-    spawnZombie(s, 12.5, 9.5);
-    step(s, map, { ...idle, attack: true });
-    expect(s.inv.ammo).toBe(0);
-    expect(s.zombies.length).toBe(0);
+    s.inv.pistol = 1; s.inv.ammo = 1; s.player.mag = 0; equip(s, 'pistol');
+    spawnZombie(s, 12.5, 9.5); s.zombies[0].hp = 1;
+    step(s, map, { ...idle, attack: true }); // an empty magazine: reload first
+    expect(s.player.act?.kind).toBe('reload');
+    run(s, 2); expect(s.inv.ammo).toBe(0); expect(s.player.mag).toBe(1);
+    s.rng = 1; for (let i = 0; i < 30 && s.zombies.length; i++) step(s, map, { ...idle, attack: true });
+    expect(s.player.mag).toBe(0);
+    step(s, map, { ...idle, attack: true }); run(s, 0.5);
+    expect(s.weapon).not.toBe('pistol'); // nothing left: back to a melee weapon
   });
 });
 

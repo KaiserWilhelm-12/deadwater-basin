@@ -11,6 +11,7 @@ import { rand, randInt } from './rng';
 import { placeCars, resetDoors } from './base';
 import type { Vec } from './iso';
 import type { Act, ActKind } from './action';
+import type { Attack } from './combat';
 import { poseClear, settleCar, type Engine } from './vehicle';
 
 export type ZMode = 'idle' | 'investigate' | 'chase' | 'search';
@@ -54,6 +55,8 @@ export interface Player {
   name?: string; profession?: string; traits?: string[]; skills: Skills; /** Creator look (layered sprites); older saves keep the numbered survivor look. */ app?: Appearance;
   /** The timed action under way (eating, bandaging, crafting ...). Never saved: a load starts idle, so nothing is half-used. */
   act?: Act;
+  /** The swing or shot under way (sim/combat.ts); never saved. Rounds in the pistol's magazine, and its current spread from recoil. */
+  atk?: Attack; mag?: number; recoil?: number;
 }
 /** What the character-creation screen produces. */
 export interface Character { name: string; profession: string; traits: string[]; look?: number; app?: Appearance }
@@ -82,8 +85,11 @@ export type GameEvent =
   | { t: 'kill'; x: number; y: number }
   | { t: 'loot'; items: Partial<Record<ItemId, number>> }
   | { t: 'hurt' }
-  | { t: 'swing' }
+  | { t: 'swing'; w: WeaponId; dur: number }
+  | { t: 'aim' }
+  | { t: 'miss'; x: number; y: number }
   | { t: 'lunge'; id: number }
+  | { t: 'whiff'; id: number }
   | { t: 'alert'; x: number; y: number }
   | { t: 'shot'; x0: number; y0: number; x1: number; y1: number }
   | { t: 'msg'; text: string }
@@ -251,7 +257,7 @@ export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtT
 
 /** Per-tick car fields that are not saved: a load starts with the wheel centred and no timers running. */
 const carTransient = (c: Car) => { const { steer: _s, revT: _r, hitT: _h, braking: _b, engT: _e, ...keep } = c; return keep; };
-export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [], player: { ...s.player, act: undefined }, cars: s.cars.map(carTransient) });
+export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [], player: { ...s.player, act: undefined, atk: undefined }, cars: s.cars.map(carTransient) });
 
 /** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
 export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
@@ -273,7 +279,7 @@ export function loadSave(json: string | null): LoadResult {
     const s = raw as unknown as GameState;
     if (!s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers)) return { state: null, backup: json };
     if (s.dead) return { state: null };
-    delete s.player.act; // an action is never resumed: its materials were never taken, so nothing is lost or doubled
+    delete s.player.atk; delete s.player.act; // an action is never resumed: its materials were never taken, so nothing is lost or doubled
     s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills(); s.player.traits ??= [];
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
