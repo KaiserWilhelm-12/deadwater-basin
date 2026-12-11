@@ -20,7 +20,7 @@ const pick = <T,>(r: () => number, a: readonly T[]): T => a[Math.floor(r() * a.l
 export function randomAppearance(r: () => number = Math.random, sex?: Sex): Appearance {
   const s: Sex = sex ?? (r() < 0.5 ? 'm' : 'f'), hairCol = pick(r, CAT.hairColors), cc = () => pick(r, CAT.clothColors);
   return {
-    sex: s, first: pick(r, CAT.firstNames[s]), last: pick(r, CAT.lastNames), skin: pick(r, CAT.skins), build: Math.floor(r() * 3), hair: pick(r, CAT.hair[s].filter((h) => h !== 'mohawk' || r() < 0.3)), hairCol,
+    sex: s, first: pick(r, CAT.firstNames[s]), last: pick(r, CAT.lastNames), skin: pick(r, CAT.skins), build: Math.floor(r() * CAT.builds.length), hair: pick(r, CAT.hair[s].filter((h) => h !== 'mohawk' || r() < 0.3)), hairCol,
     beard: s === 'm' && r() < 0.35 ? pick(r, CAT.beard.filter((b) => b !== 'none')) : 'none',
     top: pick(r, CAT.top), topCol: cc(), outer: r() < 0.15 ? pick(r, CAT.outer.filter((o) => o !== 'none')) : 'none', outerCol: cc(),
     pants: pick(r, s === 'f' ? CAT.pants : CAT.pants.filter((p) => p !== 'skirt')), pantsCol: cc(), shoes: pick(r, CAT.shoes), shoesCol: cc(),
@@ -59,7 +59,7 @@ export const fullName = (a: Appearance) => `${a.first} ${a.last}`;
 export function lookOf(a: Appearance): Look {
   const b = buildOf(a);
   return { name: a.first, height: b.height, girth: b.girth, skin: a.skin, hair: a.hair === 'none' || a.hair === 'balding' ? null : a.hairCol, shirt: a.topCol, shirt2: a.topCol, pants: a.pantsCol, shoes: a.shoesCol,
-    outfit: 'plain', headgear: a.hat === 'none' ? 'none' : a.hat === 'helmet' || a.hat === 'moto' ? 'hardhat' : 'cap', hatColor: a.hatCol, beard: a.beard !== 'none', mask: false, decay: 0 };
+    sex: a.sex, outfit: 'plain', headgear: a.hat === 'none' ? 'none' : a.hat === 'helmet' || a.hat === 'moto' ? 'hardhat' : 'cap', hatColor: a.hatCol, beard: a.beard !== 'none', mask: false, decay: 0 };
 }
 /** Presets are plain JSON: appearance plus occupation and traits. */
 export interface Preset { v: 1; appearance: Appearance; occupation: string; traits: string[] }

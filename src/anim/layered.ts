@@ -5,10 +5,11 @@ import { Look, isCrawler } from './look';
 import { octant } from './driver';
 import type { PoseParams } from './pose';
 import { Puppet } from './puppet';
+import { layerScale, SHADOW } from './scale';
 import { lookOf } from '../sim/appearance';
 import { Atlas, Figure, frameName, getAtlas, loadCharAtlases, pickClip } from './sprites';
 
-const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }, BASE = 1.15;
+const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 };
 export const weaponLayerId = (a: Appearance) => `L_${a.sex}_weapon`;
 export const layerIds = (a: Appearance) => [...layerStack(a).map((l) => l.id), weaponLayerId(a)];
 export const loadLayers = (a: Appearance) => loadCharAtlases(layerIds(a));
@@ -21,13 +22,13 @@ export class LayeredFigure implements Figure {
   private parts: { sprite: Sprite; atlas: Atlas }[] = [];
   private held: Sprite; private weapon: Atlas | undefined;
   private oct = -1; private mv = false; private sx: number; private sy: number;
-  constructor(refs: LayerRef[], b: { girth: number; height: number }, weaponId: string | null) {
-    const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 }); this.container.addChild(shadow);
+  constructor(refs: LayerRef[], b: { girth: number; height: number }, weaponId: string | null, sex: Sex) {
+    const shadow = new Graphics().ellipse(0, 0, SHADOW.rx * b.girth, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 }); this.container.addChild(shadow);
     for (const l of refs) {
       const atlas = getAtlas(l.id)!, sprite = new Sprite(atlas.sheet.textures['idle_S_00']); sprite.anchor.set(ANCHOR.x, ANCHOR.y); sprite.tint = l.tint; this.container.addChild(sprite); this.parts.push({ sprite, atlas });
     }
     this.weapon = weaponId ? getAtlas(weaponId) : undefined; this.held = new Sprite(); this.held.visible = false; this.container.addChild(this.held);
-    this.sx = BASE * b.girth; this.sy = BASE * b.height;
+    const k = layerScale(sex); this.sx = k * b.girth; this.sy = k * b.height; // the shared world scale: this sex's standing height times the build
   }
   update(p: PoseParams, fx: number, fy: number) {
     this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
@@ -46,7 +47,7 @@ export class LayeredFigure implements Figure {
   }
   destroy() { this.container.destroy({ children: true }); }
 }
-export const makeLayered = (a: Appearance) => new LayeredFigure(layerStack(a), buildOf(a), weaponLayerId(a));
+export const makeLayered = (a: Appearance) => new LayeredFigure(layerStack(a), buildOf(a), weaponLayerId(a), a.sex);
 export function makeSurvivorFigure(a: Appearance): Figure { return layersReady(a) ? makeLayered(a) : new Puppet(lookOf(a)); }
 
 /** Infected built from the same Blender layers: a baked grey-green body (never tinted), torn clothes and matted hair, all rendered in a hunched pose. */
@@ -65,5 +66,5 @@ export const INFECTED_LAYER_IDS = (['m', 'f'] as const).flatMap((s) => ['body_in
 export function makeInfectedFigure(look: Look, id: number): Figure | null {
   if (isCrawler(id)) return null;
   const refs = infectedStack(look, infectedSex(id));
-  return refs.every((r) => !!getAtlas(r.id)) ? new LayeredFigure(refs, { girth: Math.sqrt(look.girth), height: look.height }, null) : null;
+  return refs.every((r) => !!getAtlas(r.id)) ? new LayeredFigure(refs, { girth: Math.sqrt(look.girth), height: look.height }, null, infectedSex(id)) : null;
 }

@@ -1,3 +1,4 @@
+import { MUZZLE_M, PX_UP } from './anim/scale';
 import { Container, Graphics, Text } from 'pixi.js';
 import { Animator } from './anim/driver';
 import { zombieLook, isCrawler, SURVIVORS } from './anim/look';
@@ -152,7 +153,7 @@ export class EntityLayer {
 
   tracer(x0: number, y0: number, x1: number, y1: number) {
     const a = worldToScreen(x0, y0), b = worldToScreen(x1, y1);
-    const g = new Graphics().moveTo(a.x, a.y - 18).lineTo(b.x, b.y - 18).stroke({ color: 0xffe9a0, width: 2 });
+    const z = MUZZLE_M * PX_UP, g = new Graphics().moveTo(a.x, a.y - z).lineTo(b.x, b.y - z).stroke({ color: 0xffe9a0, width: 2 }); // muzzle height to the target's chest
     g.zIndex = 9999; this.objects.addChild(g); this.fx.push({ g, t: 0.1 });
   }
 }

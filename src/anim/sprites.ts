@@ -3,6 +3,7 @@ import { octant } from './driver';
 import { Look } from './look';
 import { PoseParams } from './pose';
 import { Puppet } from './puppet';
+import { SHADOW, SPRITE_SCALE } from './scale';
 
 /** Anything the entity layer can place in the world: a Blender-rendered sprite or the procedural puppet fallback. */
 export interface Figure { readonly container: Container; update(p: PoseParams, fx: number, fy: number): void; destroy(): void }
@@ -56,7 +57,7 @@ export const INFECTED_ATLASES = ['cars', 'crawler'];
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }; // lying bodies are rendered higher in the cell
 const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];
-const BASE = 1.15;
+const BASE = SPRITE_SCALE;
 
 export class SpriteFigure implements Figure {
   readonly container = new Container();
@@ -64,7 +65,7 @@ export class SpriteFigure implements Figure {
   private held: Sprite;
   private oct = -1; private mv = false;
   constructor(private atlas: Atlas, private look: Look, private id: string) {
-    const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
+    const shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 });
     this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
     this.sprite.scale.set(BASE); this.held = new Sprite(); this.held.visible = false; this.container.addChild(shadow, this.sprite, this.held);
     this.sprite.tint = DECAY_TINT[look.decay];
@@ -107,4 +108,4 @@ export function carFrame(model: number, fx: number, fy: number, oct = octant(fx,
   const tex = a.sheet.textures[`${CAR_MODELS[model % CAR_MODELS.length]}_${OCT_DIR[oct]}`];
   return tex ? { tex, mirror: OCT_MIRROR[oct] } : null;
 }
-export const CAR_ANCHOR = { x: 0.5, y: 96 / 144 }, CAR_SCALE = 1.15;
+export const CAR_ANCHOR = { x: 0.5, y: 96 / 144 }, CAR_SCALE = SPRITE_SCALE; // camera scale: the 4.6 m sedan model covers its 4.6 m footprint

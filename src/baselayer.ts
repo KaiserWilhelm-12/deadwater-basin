@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame } from './anim/sprites';
+import { PX_UP, TAIL_LIGHT_M } from './anim/scale';
 import { worldToScreen } from './sim/iso';
 import { shade } from './palette';
 import { TUNING } from './sim/items';
@@ -75,7 +76,7 @@ export class BaseLayer {
       tail.visible = brake;
       if (brake) { // brake lights (red) or reversing lights (white) on the rear corners
         tail.clear(); const col = c.speed < -0.2 ? 0xf4f0e0 : 0xff2a1a;
-        for (const sd of [-0.8, 0.8]) { const q = worldToScreen(-hx * 2.25 - hy * sd, -hy * 2.25 + hx * sd); tail.circle(q.x, q.y - 12, 3).fill({ color: col, alpha: 0.95 }).circle(q.x, q.y - 10, 9).fill({ color: col, alpha: 0.18 }); }
+        for (const sd of [-0.8, 0.8]) { const q = worldToScreen(-hx * 2.25 - hy * sd, -hy * 2.25 + hx * sd); tail.circle(q.x, q.y - TAIL_LIGHT_M * PX_UP, 3).fill({ color: col, alpha: 0.95 }).circle(q.x, q.y - TAIL_LIGHT_M * PX_UP + 2, 9).fill({ color: col, alpha: 0.18 }); }
       }
     }
   }

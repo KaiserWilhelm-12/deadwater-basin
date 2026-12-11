@@ -52,9 +52,10 @@ async function iconSheet(host: HTMLElement) {
   }
 }
 
-/** ?gallery shows every animation in all 8 directions, live. ?gallery=looks shows the character models. */
+/** ?gallery shows every animation in all 8 directions, live. ?gallery=looks shows the character models; ?gallery=scale compares the two character paths at world scale. */
 export async function startGallery(host: HTMLElement, mode: string) {
   if (mode === 'icons') return iconSheet(host);
+  if (mode === 'scale') return (await import('./gallery-scale')).scaleSheet(host);
   const rows = mode === 'looks' ? lookRows() : [...PLAYER_ROWS, ...ZOMBIE_ROWS];
   const perRow = mode === 'looks' ? 1 : DIRS;
   const cols = mode === 'looks' ? 6 : DIRS;

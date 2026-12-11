@@ -1,4 +1,4 @@
-/** Procedural rig: a pose is joints in local 3D (x right, y forward, z up, tile units). Pure maths, no rendering. */
+/** Procedural rig: a pose is joints in local 3D (x right, y forward, z up) in units of standing height, so 1 is the crown and 0 the soles. Pure maths, no rendering. */
 export interface V3 { x: number; y: number; z: number }
 export type WeaponKind = 'none' | 'bat' | 'pistol';
 
@@ -30,7 +30,11 @@ export const NEUTRAL: PoseParams = {
   kind: 'player', phase: 0, amp: 0, crouch: 0, lean: 0, aim: 0, swing: -1, recoil: 0, flinch: 0, lunge: -1, death: 0, limp: false, weapon: 'none', t: 0,
 };
 
-const THIGH = 0.25, SHIN = 0.25, UPPER = 0.16, FORE = 0.16;
+// Adult proportions as fractions of standing height: hip joint 0.53, shoulders 0.82, head 1/7.7; elbows hang at the waist,
+// fingertips (hand centre + 0.054) at mid-thigh.
+const THIGH = 0.26, SHIN = 0.27, UPPER = 0.186, FORE = 0.19, HIP = 0.055, SHOULDER = 0.115;
+/** Head height and width as fractions of standing height. */
+export const HEAD_H = 0.13, HEAD_W = 0.089;
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const ease = (u: number) => u * u * (3 - 2 * u);
 const add = (a: V3, x: number, y: number, z: number): V3 => ({ x: a.x + x, y: a.y + y, z: a.z + z });
@@ -46,7 +50,7 @@ export function pose(p: PoseParams): Joints {
   let legL = 0.55 * amp * s + p.crouch * 0.5, legR = -0.55 * amp * s + p.crouch * 0.5;
   let bendL = 0.9 * amp * Math.max(0, c) + p.crouch * 1.0, bendR = 0.9 * amp * Math.max(0, -c) + p.crouch * 1.0;
   if (zombie) { legR *= 0.55; bendR = 0.1 + bendR * 0.3; } // dragging right leg
-  const hipOff = (side: number): V3 => ({ x: side * 0.07, y: 0, z: 0 });
+  const hipOff = (side: number): V3 => ({ x: side * HIP, y: 0, z: 0 });
   const footRel = (side: number, ang: number, bend: number) => {
     const o = hipOff(side), k = seg(o, ang, THIGH), f = seg(k, ang - bend, SHIN);
     return { k, f };
@@ -86,13 +90,13 @@ export function pose(p: PoseParams): Joints {
   if (p.death > 0) { armL = lerp(armL, 0.05, p.death); armR = lerp(armR, 0.05, p.death); lean = lerp(lean, 0, p.death); }
 
   const hips: V3 = { x: 0, y: 0, z: hipZ };
-  const chest = add(hips, 0, lean * 0.14 - p.flinch * 0.08, 0.28 - lean * 0.04 - p.crouch * 0.04 + 0.004 * Math.sin(p.t * 2.2));
-  const neck = add(chest, 0, lean * 0.07, 0.12);
-  const head = add(neck, zombie ? 0.05 : 0, 0.02 + lean * 0.05 - p.flinch * 0.1, 0.1);
-  const shL = add(chest, -0.11, 0, -0.02), shR = add(chest, 0.11, 0, -0.02);
+  const chest = add(hips, 0, lean * 0.14 - p.flinch * 0.08, 0.31 - lean * 0.04 - p.crouch * 0.04 + 0.004 * Math.sin(p.t * 2.2));
+  const neck = add(chest, 0, lean * 0.06, 0.05);
+  const head = add(neck, zombie ? 0.03 : 0, 0.015 + lean * 0.04 - p.flinch * 0.06, 0.045); // centre 0.935: crown at 1, chin at 0.87
+  const shL = add(chest, -SHOULDER, 0, -0.02), shR = add(chest, SHOULDER, 0, -0.02);
   const elL = seg(shL, armL, UPPER), elR = seg(shR, armR, UPPER);
   const haL = seg(elL, armL + bendL2, FORE), haR = seg(elR, armR + bendR2, FORE);
-  const hpL = add(hips, -0.07, 0, 0), hpR = add(hips, 0.07, 0, 0);
+  const hpL = add(hips, -HIP, 0, 0), hpR = add(hips, HIP, 0, 0);
   const abs = (v: V3, h: V3): V3 => ({ x: v.x + h.x, y: v.y + h.y, z: v.z + hipZ });
   const kL = abs(lL.k, { x: 0, y: 0, z: 0 }), kR = abs(lR.k, { x: 0, y: 0, z: 0 });
   const fL = abs(lL.f, { x: 0, y: 0, z: 0 }), fR = abs(lR.f, { x: 0, y: 0, z: 0 });
@@ -100,7 +104,7 @@ export function pose(p: PoseParams): Joints {
   let tip: V3 | null = null;
   if (p.weapon === 'bat' || p.weapon === 'pistol') {
     const d = { x: haR.x - elR.x, y: haR.y - elR.y, z: haR.z - elR.z }, l = Math.hypot(d.x, d.y, d.z) || 1;
-    const len = p.weapon === 'bat' ? 0.4 : 0.13;
+    const len = p.weapon === 'bat' ? 0.47 : 0.1; // an 0.84 m bat beyond the hand; a pistol's barrel
     tip = { x: haR.x + (d.x / l) * len, y: haR.y + (d.y / l) * len, z: haR.z + (d.z / l) * len };
   }
   const out: Joints = { hips, chest, neck, head, shL, shR, elL, elR, haL, haR, hpL, hpR, knL: kL, knR: kR, ftL: fL, ftR: fR, tip };

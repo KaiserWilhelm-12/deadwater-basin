@@ -1,3 +1,4 @@
+import type { Sex } from '../sim/appearance';
 import { hash2 } from '../palette';
 
 export type Headgear = 'none' | 'beanie' | 'hardhat' | 'souwester' | 'hairnet' | 'hood' | 'cap';
@@ -10,6 +11,8 @@ export interface Look {
   skin: number; hair: number | null; shirt: number; shirt2: number; pants: number; shoes: number;
   outfit: Outfit; headgear: Headgear; hatColor: number; beard: boolean; mask: boolean;
   decay: 0 | 1 | 2;    // infected only: 0 recent, 1 rotting, 2 advanced (necrotic, limp arm)
+  /** Sets the standing height (anim/scale.ts STAND_M); looks without one use the adult mean. */
+  sex?: Sex;
 }
 
 /** Original survivors of the Kestrel Valley. */

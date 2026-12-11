@@ -189,6 +189,18 @@
    "name": "Stocky",
    "height": 0.97,
    "girth": 1.14
+  },
+  {
+   "id": "short",
+   "name": "Short",
+   "height": 0.94,
+   "girth": 1.0
+  },
+  {
+   "id": "tall",
+   "name": "Tall",
+   "height": 1.06,
+   "girth": 0.98
   }
  ],
  "firstNames": {

@@ -1,10 +1,8 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { mix, shade } from '../palette';
 import { Look } from './look';
-import { Joints, pose, PoseParams, V3 } from './pose';
-
-const HS = 1.8; // horizontal exaggeration: iso foreshortening would otherwise make bodies hair-thin
-const VS = 64;  // px per tile of height
+import { HEAD_H, HEAD_W, Joints, pose, PoseParams, V3 } from './pose';
+import { ADULT_M, PX_M, PX_UP, SHADOW, STAND_M } from './scale';
 let capsuleTex: Texture | null = null, circleTex: Texture | null = null;
 
 function textures() {
@@ -26,19 +24,22 @@ function textures() {
 
 interface Pt { x: number; y: number; d: number }
 
-/** A character drawn from ~25 tinted sprites, posed by `pose()` and projected to 2:1 iso. Feet sit at the container origin. */
+/** A character drawn from ~25 tinted sprites, posed by `pose()` and projected to 2:1 iso at the shared world scale (anim/scale.ts),
+ * so it stands as tall as the layered figure it stands in for. Feet sit at the container origin. */
 export class Puppet {
   readonly container = new Container();
   private parts: Record<string, Sprite> = {};
   private look: Look;
   private skin: number;
+  /** Standing height in metres. */
+  readonly heightM: number;
 
   constructor(look: Look) {
     this.look = look;
     const { capsuleTex: cap, circleTex: cir } = textures();
     this.container.sortableChildren = true;
-    this.container.scale.set(1.2); // overall body scale for in-game readability
-    const shadow = new Graphics().ellipse(0, 0, 11 * look.girth, 5).fill({ color: 0x000000, alpha: 0.35 });
+    this.heightM = (look.sex ? STAND_M[look.sex] : ADULT_M) * look.height;
+    const shadow = new Graphics().ellipse(0, 0, SHADOW.rx * look.girth, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 });
     shadow.zIndex = -1e6; this.container.addChild(shadow);
     const skin = look.decay === 0 ? look.skin : look.decay === 1 ? mix(look.skin, 0x6f8a5a, 0.4) : mix(look.skin, 0x2f3a2a, 0.65);
     this.skin = skin;
@@ -74,60 +75,64 @@ export class Puppet {
 
   update(p: PoseParams, fx: number, fy: number) {
     const j: Joints = pose(p);
-    const l = this.look, girth = l.girth, ht = l.height;
+    const l = this.look, girth = l.girth, H = this.heightM;
     const fl = Math.hypot(fx, fy) || 1, F = { x: fx / fl, y: fy / fl }, R = { x: -F.y, y: F.x };
-    const pr = (v: V3): Pt => {
-      const dx = (F.x * v.y + R.x * v.x * girth) * HS, dy = (F.y * v.y + R.y * v.x * girth) * HS;
-      return { x: (dx - dy) * 32, y: (dx + dy) * 16 - v.z * ht * VS, d: dx + dy };
+    const pr = (v: V3): Pt => { // pose units (fractions of height) -> metres on the ground -> iso px
+      const dx = (F.x * v.y + R.x * v.x * girth) * H, dy = (F.y * v.y + R.y * v.x * girth) * H;
+      return { x: (dx - dy) * 32, y: (dx + dy) * 16 - v.z * H * PX_UP, d: dx + dy };
     };
     const P = {} as Record<keyof Joints, Pt>;
     for (const k of Object.keys(j) as (keyof Joints)[]) { const v = j[k]; if (v) P[k] = pr(v); }
-    const seg = (name: string, a: Pt, b: Pt, w: number, bias = 0) => {
+    /** A limb capsule `wm` metres thick from a to b. */
+    const seg = (name: string, a: Pt, b: Pt, wm: number, bias = 0) => {
       const s = this.parts[name]; if (!s) return;
       const dx = b.x - a.x, dy = b.y - a.y;
       s.position.set(a.x, a.y); s.rotation = Math.atan2(-dx, dy);
-      s.scale.set((w * girth) / 32, Math.max(1, Math.hypot(dx, dy)) / 64);
+      s.scale.set((wm * PX_M * girth) / 32, Math.max(1, Math.hypot(dx, dy)) / 64);
       s.zIndex = ((a.d + b.d) / 2) * 1000 + bias;
     };
     const dot = (name: string, at: Pt, diam: number, bias = 0, sy = 1) => {
       const s = this.parts[name]; if (!s) return;
       s.position.set(at.x, at.y); s.scale.set(diam / 32, (diam * sy) / 32); s.zIndex = at.d * 1000 + bias;
     };
-    seg('thL', P.hpL, P.knL, 11); seg('shL', P.knL, P.ftL, 10); seg('thR', P.hpR, P.knR, 11); seg('shR', P.knR, P.ftR, 10);
-    dot('bootL', P.ftL, 11, 2, 0.7); dot('bootR', P.ftR, 11, 2, 0.7);
+    const m = (metres: number) => metres * PX_M; // a width in px
+    seg('thL', P.hpL, P.knL, 0.17); seg('shL', P.knL, P.ftL, 0.13); seg('thR', P.hpR, P.knR, 0.17); seg('shR', P.knR, P.ftR, 0.13);
+    dot('bootL', P.ftL, m(0.13), 2, 0.7); dot('bootR', P.ftR, m(0.13), 2, 0.7);
     const shoulders = { x: (P.shL.x + P.shR.x) / 2, y: (P.shL.y + P.shR.y) / 2, d: (P.shL.d + P.shR.d) / 2 };
-    const w = l.outfit === 'slicker' ? 24 : 20;
+    const w = l.outfit === 'slicker' ? 0.46 : 0.42; // widths in metres, as the layered body is modelled
     seg('torso', P.hips, shoulders, w, 0);
     if (this.parts.over) {
-      if (l.outfit === 'apron') seg('over', P.hips, { x: (P.hips.x + shoulders.x) / 2 + (shoulders.x - P.hips.x) * 0.15, y: (P.hips.y + shoulders.y) / 2, d: shoulders.d }, 15, 1);
-      else seg('over', P.hips, shoulders, l.outfit === 'vest' ? 6 : 15, 1);
+      if (l.outfit === 'apron') seg('over', P.hips, { x: (P.hips.x + shoulders.x) / 2 + (shoulders.x - P.hips.x) * 0.15, y: (P.hips.y + shoulders.y) / 2, d: shoulders.d }, 0.26, 1);
+      else seg('over', P.hips, shoulders, l.outfit === 'vest' ? 0.1 : 0.26, 1);
     }
-    if (this.parts.hem) seg('hem', { x: P.hips.x, y: P.hips.y + 6, d: P.hips.d }, P.hips, w + 2, -1);
-    seg('uaL', P.shL, P.elL, 8, 1); seg('faL', P.elL, P.haL, 7, 1); seg('uaR', P.shR, P.elR, 8, 1); seg('faR', P.elR, P.haR, 7, 1);
-    dot('haL', P.haL, 7, 2); dot('haR', P.haR, 7, 2);
-    const hd = 16 * ht; // head size
-    dot('head', P.head, hd, 3);
-    const face = pr({ x: j.head.x, y: j.head.y + 0.07, z: j.head.z - 0.01 });
+    if (this.parts.hem) seg('hem', { x: P.hips.x, y: P.hips.y + 0.06 * H * PX_UP, d: P.hips.d }, P.hips, w + 0.03, -1);
+    seg('uaL', P.shL, P.elL, 0.11, 1); seg('faL', P.elL, P.haL, 0.095, 1); seg('uaR', P.shR, P.elR, 0.11, 1); seg('faR', P.elR, P.haR, 0.095, 1);
+    dot('haL', P.haL, m(0.1), 2); dot('haR', P.haR, m(0.1), 2);
+    const hd = m(HEAD_W * H), tall = (HEAD_H * H * PX_UP) / hd; // head width px, and its height over its width
+    dot('head', P.head, hd, 3, tall);
+    /** A point on the head: `fwd` head-widths forward, `up` head-heights up from its centre. */
+    const onHead = (fwd: number, up: number) => pr({ x: j.head.x, y: j.head.y + fwd * HEAD_W, z: j.head.z + up * HEAD_H });
+    const face = onHead(0.28, -0.04);
     dot('face', face, hd * 0.4, face.d > P.head.d ? 9 : -4);
-    const up = (dz: number): Pt => ({ ...P.head, y: P.head.y - dz * VS * ht });
-    if (this.parts.hair) dot('hair', pr({ x: j.head.x, y: j.head.y - 0.04, z: j.head.z + 0.01 }), hd * 1.02, face.d > P.head.d ? -3 : 5, 0.9);
-    if (this.parts.beard) dot('beard', pr({ x: j.head.x, y: j.head.y + 0.05, z: j.head.z - 0.06 }), hd * 0.6, face.d > P.head.d ? 5 : -4);
-    if (this.parts.mask) dot('mask', pr({ x: j.head.x, y: j.head.y + 0.07, z: j.head.z - 0.045 }), hd * 0.5, face.d > P.head.d ? 6 : -4, 0.7);
+    const up = (k: number): Pt => ({ ...P.head, y: P.head.y - k * HEAD_H * H * PX_UP });
+    if (this.parts.hair) dot('hair', onHead(-0.16, 0.06), hd * 1.04, face.d > P.head.d ? -3 : 5, tall * 0.9);
+    if (this.parts.beard) dot('beard', onHead(0.2, -0.26), hd * 0.6, face.d > P.head.d ? 5 : -4);
+    if (this.parts.mask) dot('mask', onHead(0.28, -0.18), hd * 0.5, face.d > P.head.d ? 6 : -4, 0.7);
     if (this.parts.hat) {
-      const g = l.headgear, top = up(0.05);
-      if (g === 'hood') dot('hat', { ...P.head, y: P.head.y + 1, d: P.head.d - 0.01 }, hd * 1.35, -5);
+      const g = l.headgear, top = up(0.3);
+      if (g === 'hood') dot('hat', { ...P.head, y: P.head.y + 1, d: P.head.d - 0.01 }, hd * 1.35, -5, tall);
       else if (g === 'hairnet') dot('hat', top, hd * 1.05, 6, 0.8);
       else dot('hat', top, hd * (g === 'souwester' ? 1.15 : 1.05), 7, g === 'beanie' ? 0.6 : 0.5);
-      if (this.parts.brim) dot('brim', { ...up(0.0), d: P.head.d }, hd * (g === 'souwester' ? 1.9 : 1.45), 6, 0.4);
+      if (this.parts.brim) dot('brim', { ...up(0.2), d: P.head.d }, hd * (g === 'souwester' ? 1.9 : 1.45), 6, 0.4);
     }
     if (this.parts.wound1) {
       const mid = { x: (P.hips.x + shoulders.x) / 2, y: (P.hips.y + shoulders.y) / 2, d: (P.hips.d + shoulders.d) / 2 };
-      dot('wound1', { ...mid, x: mid.x + 4 }, 7, 2); dot('wound2', { ...mid, x: mid.x - 3, y: mid.y + 5 }, 5, 2);
+      dot('wound1', { ...mid, x: mid.x + m(0.05) }, m(0.07), 2); dot('wound2', { ...mid, x: mid.x - m(0.04), y: mid.y + m(0.06) }, m(0.05), 2);
     }
     const wp = this.parts.weapon;
     if (j.tip) {
       wp.visible = true; wp.tint = p.weapon === 'pistol' ? 0x1c1c1c : 0x8a6a3c;
-      seg('weapon', P.haR, P.tip, p.weapon === 'pistol' ? 5 : 5, 3);
+      seg('weapon', P.haR, P.tip, p.weapon === 'pistol' ? 0.05 : 0.06, 3);
     } else wp.visible = false;
   }
 
