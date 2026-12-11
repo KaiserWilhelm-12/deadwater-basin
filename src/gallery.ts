@@ -38,8 +38,23 @@ function lookRows(): Row[] {
   return rows;
 }
 
+/** ?gallery=icons: every UI icon at 1x, 2x and 3x on the panel colour, to eyeball them together. */
+async function iconSheet(host: HTMLElement) {
+  const { ICONS, iconUrl } = await import('./ui/icons');
+  host.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fill,150px);gap:6px;padding:10px;background:#1b1f19;color:#8e927c;font:11px monospace';
+  for (const id of Object.keys(ICONS)) {
+    const cell = document.createElement('div');
+    cell.style.cssText = 'display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;background:#0b0d0a;border:1px solid #3d4435';
+    const row = document.createElement('div'); row.style.cssText = 'display:flex;align-items:end;gap:6px';
+    for (const z of [16, 32, 48]) { const im = new Image(z, z); im.src = iconUrl(id); im.style.imageRendering = 'pixelated'; row.appendChild(im); }
+    cell.append(row, id);
+    host.appendChild(cell);
+  }
+}
+
 /** ?gallery shows every animation in all 8 directions, live. ?gallery=looks shows the character models. */
 export async function startGallery(host: HTMLElement, mode: string) {
+  if (mode === 'icons') return iconSheet(host);
   const rows = mode === 'looks' ? lookRows() : [...PLAYER_ROWS, ...ZOMBIE_ROWS];
   const perRow = mode === 'looks' ? 1 : DIRS;
   const cols = mode === 'looks' ? 6 : DIRS;
