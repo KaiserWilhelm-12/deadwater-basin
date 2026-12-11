@@ -49,6 +49,11 @@
 
 /* keyboard context prompt and notifications */
 .hud-prompt { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 110px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 5px 12px 5px 6px; font: bold var(--dw-fs-s) var(--dw-mono); letter-spacing: 0.08em; text-transform: uppercase; animation: dw-toast-in 140ms ease-out; }
+.hud-progress { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 110px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 14px; pointer-events: auto; min-width: 260px; }
+.hud-progress .lbl { font: bold var(--dw-fs-s) var(--dw-mono); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.hud-progress .bar { flex: 1; min-width: 80px; height: 6px; background: rgba(0, 0, 0, 0.5); border: 1px solid var(--dw-line2); }
+.hud-progress .fill { display: block; height: 100%; background: var(--dw-amber); transition: width 100ms linear; }
+.hud-progress .x { min-width: 44px; min-height: 44px; }
 .hud-prompt .dw-kbd { min-width: 20px; height: 20px; border-color: var(--dw-amber2); color: var(--dw-amber); }
 .hud-prompt.dim { color: var(--dw-muted); }
 .hud-prompt.dim .dw-kbd { border-color: var(--dw-line2); color: var(--dw-dim); }
@@ -65,5 +70,5 @@
 .hud-dead p { margin: 0; color: var(--dw-muted); font-size: var(--dw-fs-l); }
 
 @media (pointer: coarse) { .hud-util-btn { min-height: var(--dw-touch); min-width: var(--dw-touch); justify-content: center; } .hud-fps { min-height: 28px; } }
-@media (max-width: 900px) { .hud-hotbar { bottom: calc(var(--safe-b) + 112px); } .hud-prompt { bottom: calc(var(--safe-b) + 190px); } }
-@media (prefers-reduced-motion: reduce) { .hud-stat.low .dw-icon { animation: none; } .hud-prompt { animation: none; } }
+@media (max-width: 900px) { .hud-hotbar { bottom: calc(var(--safe-b) + 112px); } .hud-prompt, .hud-progress { bottom: calc(var(--safe-b) + 190px); } }
+@media (prefers-reduced-motion: reduce) { .hud-stat.low .dw-icon { animation: none; } .hud-prompt { animation: none; } .hud-progress .fill { transition: none; } }

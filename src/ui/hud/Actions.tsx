@@ -49,9 +49,21 @@ export function ActionBar({ hud, ctl, pack, craft, togglePack, toggleCraft }: Ba
 }
 
 /** "E  Open door" above the hotbar, only on a keyboard and only when E would do something here. */
+/** The timed action under way: what, how far along, and a cancel button big enough for a thumb. Moving also cancels. */
+export function ActProgress({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
+  const a = hud.act;
+  if (!a || hud.dead) return null;
+  return (
+    <div className="dw-glass hud-progress" role="status" aria-label={`${a.label}, ${Math.round(a.frac * 100)} percent`}>
+      <span className="lbl">{a.label}</span>
+      <span className="bar"><span className="fill" style={{ width: `${a.frac * 100}%` }} /></span>
+      <button className="dw-btn x" aria-label="Cancel" onClick={() => ctl().cancel()}>✕</button>
+    </div>
+  );
+}
 export function Prompt({ hud }: { hud: Hud }) {
   const c = context(hud);
-  if (!c || touchOnly || hud.dead) return null;
+  if (!c || touchOnly || hud.dead || hud.act) return null;
   return <div className={`dw-glass hud-prompt${c.live ? '' : ' dim'}`}><span className="dw-kbd">E</span>{c.text}</div>;
 }
 

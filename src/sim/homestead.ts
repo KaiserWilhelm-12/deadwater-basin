@@ -4,6 +4,7 @@ import { GameMap, isBlocked, Tile, tileAt } from './map';
 import { rand } from './rng';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import type { GameEvent, GameState } from './state';
+import { runPlan, type Plan } from './action';
 
 const msg = (text: string): GameEvent => ({ t: 'msg', text });
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
@@ -29,27 +30,29 @@ export function xpGain(s: GameState, skill: Skill, amount: number, ev: GameEvent
 
 export const nearFire = (s: GameState, r = 2.4) => !!s.fires.find((f) => f.lit && dist(f, s.player.x, s.player.y) <= r);
 
-/** Place a campfire, crate or seed bed in front of the player. */
-export function placeHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
+/** Place a campfire, crate or seed bed in front of the player: checked now, set down when the work is done. */
+export function planHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): Plan {
   const p = s.player;
-  if (s.dead || have(s, id) <= 0 || p.driving) return [];
+  if (s.dead || have(s, id) <= 0 || p.driving) return { err: '' };
   const x = p.x + p.fx * 1.1, y = p.y + p.fy * 1.1;
-  if (isBlocked(m, x, y)) return [msg('No room there')];
+  if (isBlocked(m, x, y)) return { err: 'No room there' };
   const crowd = [...s.fires, ...s.crates, ...s.plots].some((o) => dist(o, x, y) < 0.9);
-  if (crowd) return [msg('Too close to something else')];
+  if (crowd) return { err: 'Too close to something else' };
   const take = () => { s.inv[id] = have(s, id) - 1; };
   if (id === 'campfire') {
-    if (tileAt(m, x, y) === Tile.Floor) return [msg('Not indoors: the smoke')];
-    take(); s.fires.push({ id: s.nextId++, x, y, fuel: 0, lit: false });
-    return [msg('Campfire set. Add firewood, then light it (action button)')];
+    if (tileAt(m, x, y) === Tile.Floor) return { err: 'Not indoors: the smoke' };
+    return { kind: 'place', label: 'Setting a campfire', secs: 2, apply: () => { take(); s.fires.push({ id: s.nextId++, x, y, fuel: 0, lit: false }); return [msg('Campfire set. Add firewood, then light it (action button)')]; } };
   }
-  if (id === 'crate') { take(); s.crates.push({ id: s.nextId++, x, y, items: {} }); return [msg('Crate placed. Open the pack (I) next to it to store things')]; }
-  if (tileAt(m, x, y) !== Tile.Grass) return [msg('Seeds need open ground')];
-  take(); s.plots.push({ id: s.nextId++, x, y, crop: CROPS[id].crop, grown: 0, watered: 0 });
-  const ev: GameEvent[] = [msg(`Planted ${ITEM_NAMES[CROPS[id].crop].toLowerCase()}. Water it with a bottle to speed it up`)];
-  xpGain(s, 'farming', 2, ev);
-  return ev;
+  if (id === 'crate') return { kind: 'place', label: 'Setting down a crate', secs: 2, apply: () => { take(); s.crates.push({ id: s.nextId++, x, y, items: {} }); return [msg('Crate placed. Open the pack (I) next to it to store things')]; } };
+  if (tileAt(m, x, y) !== Tile.Grass) return { err: 'Seeds need open ground' };
+  return { kind: 'plant', label: 'Planting', secs: 2.5, apply: () => {
+    take(); s.plots.push({ id: s.nextId++, x, y, crop: CROPS[id].crop, grown: 0, watered: 0 });
+    const ev: GameEvent[] = [msg(`Planted ${ITEM_NAMES[CROPS[id].crop].toLowerCase()}. Water it with a bottle to speed it up`)];
+    xpGain(s, 'farming', 2, ev);
+    return ev;
+  } };
 }
+export const placeHome = (s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] => runPlan(planHome(s, m, id));
 
 /** The thing the action button would do next to a camp fixture, if any. */
 export function homeAction(s: GameState): string | null {
@@ -124,30 +127,35 @@ export function canForage(s: GameState, m: GameMap): boolean {
   const p = s.player, t = tileAt(m, p.x, p.y);
   return t === Tile.Grass && !!m.src; // region maps only: open ground
 }
-export function forage(s: GameState, m: GameMap, ev: GameEvent[]): boolean {
+/** Search the ground for something useful: a few seconds crouched in the undergrowth. */
+export function planForage(s: GameState, m: GameMap): Plan {
   const p = s.player;
-  if (!canForage(s, m)) return false;
-  if ((p.actCd ?? 0) > 0) { ev.push(msg('Give it a minute')); return true; }
-  p.actCd = 12; s.noises.push({ x: p.x, y: p.y, r: 3, t: 0.4 });
-  const lvl = p.skills.foraging.lvl, table = FORAGE[m.src!.biomeAt(Math.floor(p.x), Math.floor(p.y))] ?? FORAGE[0];
-  const found: string[] = [];
-  for (const [id, ch] of table) if (rand(s) < ch * FX.forageMul(lvl) * (hasTrait(p, 'green') ? 1.3 : 1)) { s.inv[id] = have(s, id) + 1; found.push(ITEM_NAMES[id]); }
-  ev.push(msg(found.length ? `Foraged: ${found.join(', ')}` : 'You find nothing useful')); xpGain(s, 'foraging', found.length ? 4 : 1, ev);
-  return true;
+  if (!canForage(s, m)) return { err: '' };
+  if ((p.actCd ?? 0) > 0) return { err: 'You have just picked this spot over' };
+  return { kind: 'forage', label: 'Foraging', secs: 3.5, apply: () => {
+    p.actCd = 8; s.noises.push({ x: p.x, y: p.y, r: 3, t: 0.4 });
+    const lvl = p.skills.foraging.lvl, table = FORAGE[m.src!.biomeAt(Math.floor(p.x), Math.floor(p.y))] ?? FORAGE[0];
+    const found: string[] = [], ev: GameEvent[] = [];
+    for (const [id, ch] of table) if (rand(s) < ch * FX.forageMul(lvl) * (hasTrait(p, 'green') ? 1.3 : 1)) { s.inv[id] = have(s, id) + 1; found.push(ITEM_NAMES[id]); }
+    ev.push(msg(found.length ? `Foraged: ${found.join(', ')}` : 'You find nothing useful')); xpGain(s, 'foraging', found.length ? 4 : 1, ev);
+    return ev;
+  } };
 }
 export function waterNear(m: GameMap, x: number, y: number): boolean {
   for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (tileAt(m, x + dx, y + dy) === Tile.Water) return true;
   return false;
 }
-export function fish(s: GameState, m: GameMap, ev: GameEvent[]): boolean {
+/** Cast and wait: the wait is the action, so moving away gives up the catch. */
+export function planFish(s: GameState, m: GameMap): Plan {
   const p = s.player;
-  if (have(s, 'rod') <= 0 || !waterNear(m, p.x, p.y)) return false;
-  if ((p.actCd ?? 0) > 0) { ev.push(msg('The line is still in the water')); return true; }
-  p.actCd = 15;
-  const lvl = p.skills.fishing.lvl, hit = rand(s) < 0.3 + 0.06 * lvl;
-  if (hit) { s.inv.fish = have(s, 'fish') + 1; ev.push(msg('Caught a fish')); } else ev.push(msg('Nothing bites'));
-  xpGain(s, 'fishing', hit ? 6 : 1, ev);
-  return true;
+  if (have(s, 'rod') <= 0 || !waterNear(m, p.x, p.y)) return { err: '' };
+  const lvl = p.skills.fishing.lvl;
+  return { kind: 'fish', label: 'Fishing', secs: 10 * FX.workTime(lvl), apply: () => {
+    const hit = rand(s) < 0.3 + 0.06 * lvl, ev: GameEvent[] = [];
+    if (hit) { s.inv.fish = have(s, 'fish') + 1; ev.push(msg('Caught a fish')); } else ev.push(msg('Nothing bites'));
+    xpGain(s, 'fishing', hit ? 6 : 1, ev);
+    return ev;
+  } };
 }
 export function wildAction(s: GameState, m: GameMap): string | null {
   if (have(s, 'rod') > 0 && waterNear(m, s.player.x, s.player.y)) return 'FISH';

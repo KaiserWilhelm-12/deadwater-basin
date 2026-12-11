@@ -4,7 +4,10 @@ import { attackMult, moveMult, tickBody, treat } from './body';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
-import { inSafehouse, interactBase, tickBase, useWorldItem } from './base';
+import { inSafehouse, interactBase, tickBase } from './base';
+import { cancelAct, MOBILE, planUse, runPlan, startAct, tickAct } from './action';
+import { tapAction } from './utilities';
+import { wildAction } from './homestead';
 import { tickHome } from './homestead';
 import { coldMult, tickWeather } from './weather';
 import { tickUtilities } from './utilities';
@@ -16,36 +19,17 @@ export interface StepInput {
   /** World-space move vector, length 0..1. */
   mx: number; my: number;
   attack: boolean; interact: boolean;
+  /** A command from the HUD (use an item, craft, cancel the running action), applied inside the tick like any other input. */
+  cmd?: Command | null;
 }
+export type Command = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n?: number } | { t: 'cancel' };
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const addItem = (s: GameState, id: ItemId, n: number) => { s.inv[id] = have(s, id) + n; };
 
-/** Use an item: eat or drink, treat a wound, or place something in the world. Returns events (so the HUD can toast). */
-export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] {
-  if (s.dead || have(s, id) <= 0) return [];
-  if (id === 'repair' || id === 'kit' || id === 'wallkit' || id === 'genset' || id === 'fuel' || id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return m ? useWorldItem(s, m, id) : [];
-  const p = s.player, def = ITEMS[id], aid = p.skills.firstaid.lvl;
-  const msgs: GameEvent[] = [];
-  if (id === 'bandage') {
-    const note = treat(s, 'bandage', aid);
-    p.hp = Math.min(TUNING.playerMaxHp, p.hp + TUNING.eat.bandage * FX.healMul(aid));
-    if (note) msgs.push({ t: 'msg', text: note });
-    xp(s, 'firstaid', 3, msgs);
-  } else if (id === 'splint' || id === 'antibiotics' || id === 'painkillers') {
-    const note = treat(s, id, aid);
-    if (!note) return [{ t: 'msg', text: id === 'splint' ? 'Nothing needs a splint' : id === 'antibiotics' ? 'No infection to treat' : 'No pain to dull' }];
-    msgs.push({ t: 'msg', text: note }); xp(s, 'firstaid', 5, msgs);
-  } else if ('eat' in def && def.eat) {
-    if (id === 'soup' || id === 'stew' || id === 'grilled') p.warmth = Math.min(100, (p.warmth ?? 100) + 25); // a hot meal warms you
-    const e = def.eat as { hunger?: number; thirst?: number; hp?: number };
-    if (e.hunger) p.hunger = Math.min(100, p.hunger + e.hunger);
-    if (e.thirst) p.thirst = Math.min(100, p.thirst + e.thirst);
-    if (e.hp) p.hp = Math.min(TUNING.playerMaxHp, p.hp + e.hp);
-  } else return [];
-  s.inv[id] = have(s, id) - 1;
-  return [{ t: 'msg', text: `Used ${ITEM_NAMES[id]}` }, ...msgs];
-}
+/** Use an item now: eat or drink, treat a wound, or place something in the world. The instant form of the timed action the HUD
+ * starts (startAct): same checks, same effect. Returns events (so the HUD can toast). */
+export function useItem(s: GameState, id: ItemId, m?: GameMap): GameEvent[] { return runPlan(planUse(s, m, id)); }
 
 export function equip(s: GameState, w: WeaponId): void {
   if (w === 'fists' || have(s, w) > 0) s.weapon = w;
@@ -144,15 +128,13 @@ const painPenalty = (p: GameState['player']) => 1 - Math.min(0.3, p.wounds.lengt
 
 function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
   if (s.player.driving) { interactBase(s, m, ev); return; }
-  let best = null as GameState['containers'][number] | null, bd = 1.4;
-  for (const c of s.containers) {
-    const d = Math.hypot(c.x - s.player.x, c.y - s.player.y);
-    if (!c.looted && d <= bd) { best = c; bd = d; }
-  }
-  if (!best) { interactBase(s, m, ev); return; }
-  best.looted = true; (s.looted ??= {})[best.id] = 1;
-  for (const [id, n] of Object.entries(best.items) as [ItemId, number][]) addItem(s, id, n);
-  ev.push({ t: 'loot', items: best.items });
+  if (s.player.act) return; // busy: the progress bar has its own cancel
+  const best = containerNear(s);
+  if (best) { startAct(s, m, { t: 'search', cid: best.id }, ev); return; }
+  if (interactBase(s, m, ev)) return;
+  if (tapAction(s, m)) startAct(s, m, { t: 'tap' }, ev); // the context button names these: DRINK, FISH, FORAGE
+  else if (wildAction(s, m) === 'FISH') startAct(s, m, { t: 'fish' }, ev);
+  else if (wildAction(s, m) === 'FORAGE') startAct(s, m, { t: 'forage' }, ev);
 }
 
 /** Advance the simulation by `dt` seconds. Mutates `s`; everything random comes from `s.rng`. */
@@ -164,6 +146,15 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   p.atkCd = Math.max(0, p.atkCd - dt);
   p.hurtT = Math.max(0, p.hurtT - dt);
 
+  if (input.cmd) {
+    const c = input.cmd;
+    if (c.t === 'cancel') cancelAct(s, ev);
+    else startAct(s, m, c.t === 'use' ? { t: 'use', id: c.id } : { t: 'craft', id: c.id, n: Math.max(1, Math.min(20, c.n ?? 1)) }, ev);
+  }
+  const mag0 = Math.min(1, Math.hypot(input.mx, input.my));
+  tickAct(s, m, dt, mag0, input.attack, ev);
+  const slow = p.act && MOBILE.has(p.act.kind) ? 0.7 : 1; // eating on the move: a walk, no sprint
+  if (slow < 1 && mag0 > slow) { input = { ...input, mx: (input.mx / mag0) * slow, my: (input.my / mag0) * slow }; }
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
   tickNpcs(s, m, dt, ev); tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev);
   const driving = tickBase(s, m, input.mx, input.my, dt, ev);

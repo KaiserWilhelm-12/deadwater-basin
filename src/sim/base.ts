@@ -3,8 +3,9 @@ import { ItemId, TUNING } from './items';
 import { buildingAtTile, buildingsNear, GameMap, isBlocked, moveWithCollision, nearestFree, setTile, Tile, tileAt } from './map';
 import type { GameEvent, GameState, Zombie } from './state';
 import { FX } from './skills';
-import { tap, tapAction } from './utilities';
-import { fish, forage, xpGain, homeAction, homeInteract, placeHome, wildAction } from './homestead';
+import { tapAction } from './utilities';
+import { xpGain, homeAction, homeInteract, planHome, wildAction } from './homestead';
+import { runPlan, type Plan } from './action';
 
 /** The player's claimed building, if they stand inside it and one of its doors is barricaded. */
 export function inSafehouse(s: GameState, m: GameMap): boolean {
@@ -57,58 +58,67 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
   return best;
 };
 
-/** Kit, generator and fuel are "used" by placing them in the world. */
-export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] {
+export type WorldItem = 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn';
+export const WORLD_ITEMS = new Set<WorldItem>(['repair', 'kit', 'wallkit', 'genset', 'fuel', 'campfire', 'crate', 'seed_tomato', 'seed_corn']);
+
+/** Kit, generator, fuel and repair kit are "used" on the world: checked now, applied (and used up) when the work is done. */
+export function planWorldItem(s: GameState, m: GameMap, id: WorldItem): Plan {
   const p = s.player;
+  if (s.dead || have(s, id) <= 0 || p.driving) return { err: '' };
+  if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return planHome(s, m, id);
+  const take = () => { s.inv[id] = have(s, id) - 1; };
+  const carp = FX.workTime(p.skills.carpentry.lvl);
   if (id === 'repair') {
     const c = nearest(s.cars, p.x, p.y, 2.4);
-    if (!c) return [msg('Stand next to a car to repair it')];
-    if ((c.hp ?? 100) >= 99) return [msg('It is in good shape')];
-    s.inv.repair = have(s, 'repair') - 1; c.hp = Math.min(100, (c.hp ?? 100) + 45 * FX.repairMul(p.skills.mechanics.lvl));
-    const ev: GameEvent[] = [msg(`Car repaired (${Math.round(c.hp)}%)`)]; xpGain(s, 'mechanics', 10, ev); return ev;
+    if (!c) return { err: 'Stand next to a car to repair it' };
+    if ((c.hp ?? 100) >= 99) return { err: 'It is in good shape' };
+    return { kind: 'repair', label: 'Repairing the car', secs: 8 * FX.workTime(p.skills.mechanics.lvl), apply: () => {
+      take(); c.hp = Math.min(100, (c.hp ?? 100) + 45 * FX.repairMul(p.skills.mechanics.lvl));
+      const ev: GameEvent[] = [msg(`Car repaired (${Math.round(c.hp)}%)`)]; xpGain(s, 'mechanics', 10, ev); return ev;
+    } };
   }
-  if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return placeHome(s, m, id);
-  if (s.dead || have(s, id) <= 0 || p.driving) return [];
-  const take = () => { s.inv[id] = have(s, id) - 1; };
   if (id === 'wallkit') {
     const tx = Math.floor(p.x + p.fx * 1.3), ty = Math.floor(p.y + p.fy * 1.3), cx = tx + 0.5, cy = ty + 0.5;
     const t = tileAt(m, cx, cy);
-    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road && t !== Tile.Pave) return [msg('Cannot build there')];
-    if (s.barricades.some((x) => x.x === cx && x.y === cy)) return [msg('Already built here')];
+    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road && t !== Tile.Pave) return { err: 'Cannot build there' };
+    if (s.barricades.some((x) => x.x === cx && x.y === cy)) return { err: 'Already built here' };
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - cx) < 0.95 && Math.abs(o.y - cy) < 0.95;
-    if (inBox(p)) return [msg('You are standing there. Step back')];
-    if (s.zombies.some(inBox)) return [msg('An infected is in the way')];
-    if (s.cars.some(inBox)) return [msg('A vehicle is in the way')];
-    if (s.crates.some(inBox)) return [msg('A crate is in the way')];
-    s.barricades.push({ id: s.nextId++, x: cx, y: cy, hp: TUNING.barricadeHp * 2 * FX.barricadeHp(p.skills.carpentry.lvl), wall: true, under: t });
-    setTile(m, tx, ty, Tile.Obstacle); take();
-    const ev: GameEvent[] = [msg('Wall built')]; xpGain(s, 'carpentry', 6, ev);
-    return ev;
+    if (inBox(p)) return { err: 'You are standing there. Step back' };
+    if (s.zombies.some(inBox)) return { err: 'An infected is in the way' };
+    if (s.cars.some(inBox)) return { err: 'A vehicle is in the way' };
+    if (s.crates.some(inBox)) return { err: 'A crate is in the way' };
+    return { kind: 'build', label: 'Building a wall', secs: 6 * carp, apply: () => {
+      s.barricades.push({ id: s.nextId++, x: cx, y: cy, hp: TUNING.barricadeHp * 2 * FX.barricadeHp(p.skills.carpentry.lvl), wall: true, under: t });
+      setTile(m, tx, ty, Tile.Obstacle); take();
+      const ev: GameEvent[] = [msg('Wall built')]; xpGain(s, 'carpentry', 6, ev); return ev;
+    } };
   }
   if (id === 'kit') {
     const b = buildingsNear(m, p.x, p.y, TUNING.doorReach + 1).find((bb) => dist({ x: doorOf(bb).cx, y: doorOf(bb).cy }, p.x, p.y) <= TUNING.doorReach);
-    if (!b) return [msg('Stand by a door to barricade it')];
+    if (!b) return { err: 'Stand by a door to barricade it' };
     const d = doorOf(b);
     const shut = s.barricades.find((x) => x.x === d.cx && x.y === d.cy);
-    if (shut?.door) { shut.door = false; shut.hp = TUNING.barricadeHp; take(); return [msg('Door boarded up')]; } // a shut door can be reinforced in place
-    if (shut) return [msg('Already barricaded')];
+    if (shut?.door) return { kind: 'build', label: 'Boarding up the door', secs: 4 * carp, apply: () => { shut.door = false; shut.hp = TUNING.barricadeHp; take(); return [msg('Door boarded up')]; } }; // a shut door can be reinforced in place
+    if (shut) return { err: 'Already barricaded' };
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9; // per-axis: a body corner in the tile would be trapped in the new wall
-    if (inBox(p) || s.zombies.some(inBox)) return [msg('Clear the doorway first')];
-    s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
-    setTile(m, d.tx, d.ty, Tile.Obstacle); take();
-    return [msg('Door barricaded')];
+    if (inBox(p) || s.zombies.some(inBox)) return { err: 'Clear the doorway first' };
+    return { kind: 'build', label: 'Barricading the door', secs: 5 * carp, apply: () => {
+      s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.barricadeHp });
+      setTile(m, d.tx, d.ty, Tile.Obstacle); take(); const ev: GameEvent[] = [msg('Door barricaded')]; xpGain(s, 'carpentry', 3, ev); return ev;
+    } };
   }
   if (id === 'genset') {
     const x = p.x + p.fx * 0.9, y = p.y + p.fy * 0.9;
-    if (!insideAny(m, x, y) || isBlocked(m, x, y)) return [msg('Set the generator down indoors, in the open')];
-    s.generators.push({ id: s.nextId++, x, y, fuel: 0, on: false, t: 0 }); take();
-    return [msg('Generator placed. Add fuel, then start it')];
+    if (!insideAny(m, x, y) || isBlocked(m, x, y)) return { err: 'Set the generator down indoors, in the open' };
+    return { kind: 'place', label: 'Setting down the generator', secs: 2, apply: () => { s.generators.push({ id: s.nextId++, x, y, fuel: 0, on: false, t: 0 }); take(); return [msg('Generator placed. Add fuel, then start it')]; } };
   }
   const g = nearest(s.generators, p.x, p.y, 1.8), c = nearest(s.cars, p.x, p.y, 2.2);
-  if (g && (!c || dist(g, p.x, p.y) <= dist(c, p.x, p.y))) { g.fuel += TUNING.genFuelSecs; take(); return [msg('Generator refuelled')]; }
-  if (c) { c.fuel += TUNING.carFuelCan; take(); return [msg('Car refuelled')]; }
-  return [msg('Nothing here to refuel')];
+  if (g && (!c || dist(g, p.x, p.y) <= dist(c, p.x, p.y))) return { kind: 'refuel', label: 'Refuelling the generator', secs: 3, apply: () => { g.fuel += TUNING.genFuelSecs; take(); return [msg('Generator refuelled')]; } };
+  if (c) return { kind: 'refuel', label: 'Refuelling the car', secs: 4, apply: () => { c.fuel += TUNING.carFuelCan; take(); const ev: GameEvent[] = [msg('Car refuelled')]; xpGain(s, 'mechanics', 1, ev); return ev; } };
+  return { err: 'Nothing here to refuel' };
 }
+/** Apply a world item now (the instant API kept for scripts and tests). */
+export const useWorldItem = (s: GameState, m: GameMap, id: WorldItem): GameEvent[] => runPlan(planWorldItem(s, m, id));
 
 /** Context action beyond looting: drive, start/stop a generator, pull down a barricade. Returns true if it did something. */
 export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean {

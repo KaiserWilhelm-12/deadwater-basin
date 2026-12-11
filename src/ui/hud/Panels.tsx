@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Controller, Hud } from '../../game';
 import { craftBlock } from '../../sim/craft';
 import { ITEM_NAMES, ITEMS, ItemId, RECIPES, WeaponId } from '../../sim/items';
-import { TRAITS } from '../../sim/skills';
+import { FX, SKILL_NAMES, TRAITS } from '../../sim/skills';
 import { Icon } from '../Icon';
 import { touchOnly } from './Actions';
 import './panels.css';
@@ -126,25 +126,32 @@ export function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Cont
   );
 }
 
-/** Recipes with what each needs: have/need per material (dashed when short), tools and fire, so the reason a recipe is greyed out is on the card. */
+/** Recipes with what each needs: have/need per material (dashed when short), tools, fire and skill level, the time it takes, and the reason it is greyed out. */
 export function CraftPanel({ hud, ctl, onClose }: { hud: Hud; ctl: () => Controller; onClose: () => void }) {
+  const skills = Object.fromEntries(hud.skills.map((k) => [k.id, k.lvl])), ctx = { skills, nearFire: hud.nearFire, weapon: hud.weapon, cond: hud.cond[hud.weapon] ?? 1 };
   return (
     <div className="dw-panel hp-craft" role="dialog" aria-label="Crafting">
       <div className="hp-head"><b className="hp-title"><Icon id="act/craft" size={16} />Craft</b><Close onClose={onClose} k="C" /></div>
       <div className="hp-body">
         {RECIPES.map((r) => {
-          const why = craftBlock(hud.inv, r, { nearFire: hud.nearFire }), out = Object.keys(r.makes)[0] as ItemId;
+          const why = craftBlock(hud.inv, r, ctx), out = (Object.keys(r.makes)[0] as ItemId | undefined) ?? (hud.weapon === 'fists' ? 'scrap' : hud.weapon);
+          const lvl = r.skill ? skills[r.skill[0]] ?? 0 : 0, many = why ? 0 : Math.min(20, ...(Object.entries(r.needs) as [ItemId, number][]).map(([id, n]) => Math.floor((hud.inv[id] ?? 0) / n)));
           return (
-            <button key={r.id} className="dw-card hp-recipe" disabled={!!why} onClick={() => ctl().craft(r.id)}>
-              <span className="dw-iconbox hp-ib"><Icon id={`item/${out}`} /></span>
-              <span className="txt">{r.name}
-                <span className="hp-needs">
-                  {(Object.entries(r.needs) as [ItemId, number][]).map(([id, n]) => { const have = hud.inv[id] ?? 0; return <span key={id} className={`hp-need${have >= n ? ' ok' : ''}`} title={ITEM_NAMES[id]}><Icon id={`item/${id}`} size={16} />{have}/{n}</span>; })}
-                  {r.tools?.map((t) => <span key={t} className={`hp-need${(hud.inv[t] ?? 0) > 0 ? ' ok' : ''}`} title={`Tool: ${ITEM_NAMES[t]}`}><Icon id={`item/${t}`} size={16} />tool</span>)}
-                  {r.station === 'fire' && <span className={`hp-need${hud.nearFire ? ' ok' : ''}`} title="Stand by a lit fire"><Icon id="item/campfire" size={16} />fire</span>}
+            <div key={r.id} className="hp-recipe-row">
+              <button className="dw-card hp-recipe" disabled={!!why || !!hud.act} onClick={() => ctl().craft(r.id)} aria-label={`Make ${r.name}${why ? ` (${why})` : ''}`}>
+                <span className="dw-iconbox hp-ib"><Icon id={`item/${out}`} /></span>
+                <span className="txt">{r.name}<span className="hp-secs">{Math.round((r.secs ?? 3) * FX.workTime(lvl))}s</span>
+                  <span className="hp-needs">
+                    {(Object.entries(r.needs) as [ItemId, number][]).map(([id, n]) => { const have = hud.inv[id] ?? 0; return <span key={id} className={`hp-need${have >= n ? ' ok' : ''}`} title={ITEM_NAMES[id]}><Icon id={`item/${id}`} size={16} />{have}/{n}</span>; })}
+                    {r.tools?.map((t) => <span key={t} className={`hp-need${(hud.inv[t] ?? 0) > 0 ? ' ok' : ''}`} title={`Tool: ${ITEM_NAMES[t]}`}><Icon id={`item/${t}`} size={16} />tool</span>)}
+                    {r.station === 'fire' && <span className={`hp-need${hud.nearFire ? ' ok' : ''}`} title="Stand by a lit fire"><Icon id="item/campfire" size={16} />fire</span>}
+                    {r.skill && r.skill[1] > 0 && <span className={`hp-need${lvl >= r.skill[1] ? ' ok' : ''}`} title={`${SKILL_NAMES[r.skill[0]]} level ${r.skill[1]}`}>{SKILL_NAMES[r.skill[0]]} {r.skill[1]}</span>}
+                  </span>
+                  {why && why !== 'materials' && <span className="hp-why">{why[0].toUpperCase() + why.slice(1)}</span>}
                 </span>
-              </span>
-            </button>
+              </button>
+              {many >= 2 && !r.mend && <button className="dw-btn hp-many" disabled={!!hud.act} onClick={() => ctl().craft(r.id, many)} aria-label={`Make ${many} ${r.name}`}>×{many}</button>}
+            </div>
           );
         })}
       </div>

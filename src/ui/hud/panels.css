@@ -40,7 +40,11 @@
 .hp-skill b { text-align: right; color: var(--dw-amber); }
 
 /* crafting */
+.hp-recipe-row { display: flex; gap: 6px; align-items: stretch; }
 .hp-recipe { align-items: center; width: 100%; }
+.hp-secs { margin-left: 8px; color: var(--dw-dim); font-size: var(--dw-fs-xs); }
+.hp-why { display: block; margin-top: 3px; color: var(--dw-red); font-size: var(--dw-fs-xs); letter-spacing: 0.04em; }
+.hp-many { min-width: 52px; font: bold var(--dw-fs-s) var(--dw-mono); }
 .hp-recipe:disabled { opacity: 1; color: var(--dw-muted); }
 .hp-recipe:disabled .hp-ib { opacity: 0.55; }
 .hp-needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }

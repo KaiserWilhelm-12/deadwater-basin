@@ -63,6 +63,7 @@ export const toolbox: Draw = (p) => { p.rect(5, 3, 6, 1, 'M').rect(5, 3, 1, 3, '
 export const ITEM_ICONS: Record<string, Draw | Draw[]> = {
   canned: can, water: bottle, berries, tomato, corn, fish, soup,
   grilled: [fish, (p) => { p.swap({ g: 'b', c: 't', G: 'B' }); p.line(4, 6, 6, 10, 'B').line(7, 5, 9, 10, 'B'); }],
+  burnt: [fish, (p) => { p.swap({ g: 'k', c: 'B', G: 'k', t: 'k' }); p.px(5, 4, 'g').px(9, 3, 'g').px(7, 2, 'g'); }],
   stew, bandage: roll, splint, antibiotics: pillBottle, painkillers: capsules, ammo,
   bat, knife, axe, crowbar, pistol, rag, scrap, planks, wood: logs, nails, matches, hammer, rod, pot, trowel,
   wallkit: bricks, kit: barricade, fuel: jerry, genset, campfire, crate,

@@ -1,6 +1,7 @@
 import { isCrawler } from '../anim/look';
 import { zombieVsBarricade } from './base';
 import { woundFromHit } from './body';
+import { cancelAct } from './action';
 import { FX, hasTrait } from './skills';
 import { TUNING } from './items';
 import { GameMap, isBlocked, moveWithCollision, setTile, Tile, tileAt } from './map';
@@ -70,7 +71,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     if (z.wind <= 0) {
       z.atkCd = TUNING.zombieHitCd;
       if (!s.dead && !p.driving && Math.hypot(p.x - z.x, p.y - z.y) <= 1.0 && p.hurtT <= 0) {
-        p.hp -= TUNING.zombieDmg * (hasTrait(p, 'frail') ? 1.3 : 1); p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' }); woundFromHit(s, ev);
+        p.hp -= TUNING.zombieDmg * (hasTrait(p, 'frail') ? 1.3 : 1); p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' }); woundFromHit(s, ev); cancelAct(s, ev, 'Interrupted');
       }
     }
     return;

@@ -11,7 +11,7 @@ import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { inSafehouse } from './sim/base';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
-import { capacity, carried, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom, useItem } from './sim/step';
+import { capacity, carried, Command, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom } from './sim/step';
 import { powerOn } from './sim/utilities';
 import { airTemp, precip, skyAt } from './sim/weather';
 import { crateMove, crateNear, dayOf, nearFire, SEASONS, seasonOf } from './sim/homestead';
@@ -21,7 +21,6 @@ import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
 import { INFECTED_LAYER_IDS, loadLayers, makeSurvivorFigure } from './anim/layered';
-import { craft } from './sim/craft';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
 import { BaseLayer } from './baselayer';
 import { loadProps } from './anim/propsheet';
@@ -42,6 +41,8 @@ export interface Hud {
   day: number; kills: number; dead: boolean; secs: number; canLoot: boolean; ctx: string | null; fps: number; zoom: number;
   toasts: { id: number; text: string }[]; resumed: boolean; muted: boolean; sneak: boolean; quality: string;
   place: string; attribution: string; creating: boolean;
+  /** The timed action under way, for the progress bar. */
+  act: { label: string; frac: number } | null;
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
@@ -52,7 +53,7 @@ export interface MapInfo {
   player: () => { x: number; y: number; fx: number; fy: number }; seen: () => Record<string, 1>; cars: () => { x: number; y: number }[]; attribution: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
   create(ch: Character): void; take(cid: number, id: ItemId): void; crateMove(id: ItemId, toCrate: boolean): void; drop(id: ItemId): void;
 }
 
@@ -142,18 +143,20 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
+  let cmdQ: Command | null = null; // the HUD's last command, handed to the sim on the next tick (so actions start inside the tick)
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
   const save = () => { if (creating) return; /* no character yet: a save now would skip the creator next launch */ if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
-    use: (id) => { for (const e of useItem(s, id, map)) if (e.t === 'msg') toast(e.text); },
+    use: (id) => { cmdQ = { t: 'use', id }; },
     equip: (w) => equip(s, w),
     take: (cid, id) => { takeFrom(s, cid, id); },
     drop: (id) => { dropItem(s, id); },
     crateMove: (id, toCrate) => { const c = crateNear(s); if (c) crateMove(s, c.id, id, toCrate); },
-    craft: (id) => { for (const e of craft(s, id)) if (e.t === 'msg') toast(e.text); },
+    craft: (id, n) => { cmdQ = { t: 'craft', id, n }; },
+    cancel: () => { cmdQ = { t: 'cancel' }; },
     cycleQuality: () => { const k = Object.keys(PRESETS); store.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
@@ -184,7 +187,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         sfx.loot();
         const txt = Object.entries(e.items).map(([k, n]) => `${n}x ${k}`).join(', ');
         toast(txt ? `Found ${txt}` : 'Empty');
-      } else if (e.t === 'msg') { toast(e.text); if (e.text.startsWith('Used')) sfx.use(); }
+      } else if (e.t === 'msg') toast(e.text);
+      else if (e.t === 'act' && e.phase === 'done') sfx.use();
       else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
       else if (e.t === 'hurt') { flash = 0.35; sfx.hurt(); pAnim.trigger('hurt'); }
       else if (e.t === 'death') { toast('You died'); save(); sfx.death(); }
@@ -206,8 +210,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       const d = input.direction();
       const w = screenDirToWorld(d.x, d.y);
       const mag = Math.min(1, Math.hypot(d.x, d.y));
-      handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld, interact: interactQ }));
-      interactQ = false;
+      handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld, interact: interactQ, cmd: cmdQ }));
+      interactQ = false; cmdQ = null;
       acc -= TUNING.dt;
       perf.sim.push(performance.now() - ts0);
     }
@@ -304,6 +308,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       onHud({
         hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y) + (inSafehouse(s, map) ? ' · Safehouse' : ''), attribution: map.attribution ?? '', creating,
+        act: p.act ? { label: p.act.label, frac: Math.min(1, p.act.t / p.act.dur) } : null,
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,

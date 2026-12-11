@@ -10,6 +10,8 @@ describe('crafting', () => {
   it('turns materials into supplies and consumes them', () => {
     const s = fresh(); s.inv = { rag: 5, scrap: 2 };
     expect(craft(s, 'bandage')).toHaveLength(1); expect(s.inv).toMatchObject({ rag: 3, bandage: 1 });
+    expect(craft(s, 'ammo')).toEqual([{ t: 'msg', text: 'Cannot make that: needs Mechanics 1' }]); expect(s.inv).toMatchObject({ rag: 3, scrap: 2 }); // the minimum level is enforced
+    s.player.skills.mechanics.lvl = 1;
     expect(craft(s, 'ammo')).toHaveLength(1); expect(s.inv).toMatchObject({ rag: 2, scrap: 0, ammo: 4 });
   });
   it('refuses when short of materials, when dead, or for an unknown recipe', () => {

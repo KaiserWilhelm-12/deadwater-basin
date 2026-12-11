@@ -6,7 +6,7 @@ import './ui/theme.css';
 import './ui/hud/hud.css';
 import { InfoLine, Moodles, StatusPanel } from './ui/hud/Status';
 import { Hotbar } from './ui/hud/Hotbar';
-import { ActionBar, Prompt, touchOnly, UtilityBar } from './ui/hud/Actions';
+import { ActionBar, ActProgress, Prompt, touchOnly, UtilityBar } from './ui/hud/Actions';
 import { Toasts, useWarnings } from './ui/hud/Notices';
 import { CraftPanel, PackPanel, PackTab } from './ui/hud/Panels';
 import { RegionMap } from './ui/hud/RegionMap';
@@ -41,6 +41,7 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
       <Hotbar hud={hud} ctl={ctl} />
       <ActionBar hud={hud} ctl={ctl} pack={!!packTab} craft={craftOpen} togglePack={() => setPackTab((t) => (t ? null : 'items'))} toggleCraft={() => setCraftOpen((o) => !o)} />
       <Prompt hud={hud} />
+      <ActProgress hud={hud} ctl={ctl} />
       <Toasts hud={hud} warnings={warnings} />
       {craftOpen && <CraftPanel hud={hud} ctl={ctl} onClose={() => setCraftOpen(false)} />}
       {!touchOnly && <div className="hud-keys">WASD move · Shift sprint · X sneak · Space or click attack · E use · 1-9 hotbar · Q weapon · I pack · C craft · N map · M mute · wheel zoom</div>}

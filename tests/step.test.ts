@@ -81,6 +81,8 @@ describe('loot and survival', () => {
     c.items = { bandage: 2 };
     s.player.x = c.x; s.player.y = c.y;
     step(s, map, { ...idle, interact: true });
+    expect(s.player.act?.kind).toBe('search'); expect(c.looted).toBe(false); // a short search first
+    run(s, TUNING.searchSecs * 1.6);
     expect(c.looted).toBe(true);
     expect(s.inv.bandage).toBe(2);
   });

@@ -10,6 +10,7 @@ import { losClear } from './path';
 import { rand, randInt } from './rng';
 import { placeCars, resetDoors } from './base';
 import type { Vec } from './iso';
+import type { Act, ActKind } from './action';
 
 export type ZMode = 'idle' | 'investigate' | 'chase' | 'search';
 export interface Zombie {
@@ -44,6 +45,8 @@ export interface Player {
   /** Body: wounds by part, infection 0..1 (1 = death), seconds of painkiller left. */
   wounds: Wound[]; infection: number; numb?: number; /** Seconds until foraging or fishing can be tried again. */ actCd?: number; /** 0..100, body warmth (cold weather drains it). */ warmth?: number;
   name?: string; profession?: string; traits?: string[]; skills: Skills; /** Creator look (layered sprites); older saves keep the numbered survivor look. */ app?: Appearance;
+  /** The timed action under way (eating, bandaging, crafting ...). Never saved: a load starts idle, so nothing is half-used. */
+  act?: Act;
 }
 /** What the character-creation screen produces. */
 export interface Character { name: string; profession: string; traits: string[]; look?: number; app?: Appearance }
@@ -78,6 +81,7 @@ export type GameEvent =
   | { t: 'shot'; x0: number; y0: number; x1: number; y1: number }
   | { t: 'msg'; text: string }
   | { t: 'smash'; x: number; y: number }
+  | { t: 'act'; phase: 'start' | 'done' | 'cancel'; kind: ActKind }
   | { t: 'death' };
 
 export const SAVE_VERSION = 4;
@@ -232,7 +236,7 @@ export function createState(m: GameMap, seed: number, ch?: Character): GameState
 
 export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 
-export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [] });
+export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [], player: { ...s.player, act: undefined } });
 
 /** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
 export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
@@ -253,6 +257,7 @@ export function loadSave(json: string | null): LoadResult {
     const s = raw as unknown as GameState;
     if (!s.player || !Array.isArray(s.zombies) || !Array.isArray(s.containers)) return { state: null, backup: json };
     if (s.dead) return { state: null };
+    delete s.player.act; // an action is never resumed: its materials were never taken, so nothing is lost or doubled
     s.player.look ??= 0; s.player.driving ??= 0; s.player.wounds ??= []; s.player.infection ??= 0; s.player.skills ??= newSkills(); s.player.traits ??= [];
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;

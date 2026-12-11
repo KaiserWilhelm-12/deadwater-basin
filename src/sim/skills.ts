@@ -59,4 +59,9 @@ export const FX = {
   forageMul: (lvl: number) => 1 + 0.15 * lvl,
   yieldMul: (lvl: number) => 1 + 0.12 * lvl,
   repairMul: (lvl: number) => 1 + 0.12 * lvl,
+  /** Time multiplier for skilled work (treatment, crafting, repairs): a level-10 hand takes half as long. */
+  workTime: (lvl: number) => Math.max(0.5, 1 - 0.05 * lvl),
+  /** Cooking: chance to burn a dish (none from level 3) and to get a second portion. */
+  burnChance: (lvl: number) => Math.max(0, 0.15 - 0.05 * lvl),
+  extraPortion: (lvl: number) => Math.min(0.3, 0.03 * lvl),
 };

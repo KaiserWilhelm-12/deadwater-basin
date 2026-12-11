@@ -78,6 +78,12 @@ export function tickBody(s: GameState, dt: number, ev: GameEvent[]) {
   if (fed && loss === 0 && p.hp < TUNING.playerMaxHp && p.infection <= 0) p.hp = Math.min(TUNING.playerMaxHp, p.hp + dt * 0.03 * (1 + (p.wounds.length ? 0 : 1)));
 }
 
+/** Would this treatment do anything? (A bandage always helps a little: it restores some health even with no open wound.) */
+export function canTreat(p: Player, item: 'bandage' | 'splint' | 'antibiotics' | 'painkillers'): boolean {
+  if (item === 'splint') return p.wounds.some((x) => x.kind === 'fracture' && !x.splinted);
+  if (item === 'antibiotics') return p.infection > 0;
+  return true;
+}
 /** Treat the worst wound with a bandage, splint, antibiotics or painkillers. Returns a message, or null if it does nothing. */
 export function treat(s: GameState, item: 'bandage' | 'splint' | 'antibiotics' | 'painkillers', aid = 0): string | null {
   const p = s.player;
