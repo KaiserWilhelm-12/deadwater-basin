@@ -11,6 +11,7 @@ import { rand, randInt } from './rng';
 import { placeCars, resetDoors } from './base';
 import type { Vec } from './iso';
 import type { Act, ActKind } from './action';
+import { poseClear, settleCar, type Engine } from './vehicle';
 
 export type ZMode = 'idle' | 'investigate' | 'chase' | 'search';
 export interface Zombie {
@@ -26,7 +27,13 @@ export interface Container { id: number; x: number; y: number; looted: boolean; 
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
 export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean; /** A wall the player built; `under` is the tile to restore when it comes down. */ wall?: boolean; under?: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
-export interface Car { id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number; /** Condition 0..100 (default 100) and the boot contents. */ hp?: number; trunk?: Partial<Record<ItemId, number>> }
+/** A vehicle (sim/vehicle.ts). (fx, fy) is the heading, `speed` is signed (negative in reverse); class is `id % 4`. */
+export interface Car {
+  id: number; x: number; y: number; fx: number; fy: number; fuel: number; speed: number; noiseT: number;
+  /** Body condition 0..100 (default 100) and the boot contents. */ hp?: number; trunk?: Partial<Record<ItemId, number>>;
+  /** Engine condition 0..100 (older saves: the body's), engine state and its timer (cranking, stalled). */ ehp?: number; eng?: Engine; engT?: number;
+  /** Wheel position -1..1, how long the brake has been held at a stop (then it reverses), braking last tick, crash cooldown. */ steer?: number; revT?: number; braking?: boolean; hitT?: number;
+}
 export interface Fire { id: number; x: number; y: number; fuel: number; lit: boolean }
 /** Player storage: a crate the player placed; items stay in it. */
 export interface Crate { id: number; x: number; y: number; items: Partial<Record<ItemId, number>> }
@@ -82,9 +89,10 @@ export type GameEvent =
   | { t: 'msg'; text: string }
   | { t: 'smash'; x: number; y: number }
   | { t: 'act'; phase: 'start' | 'done' | 'cancel'; kind: ActKind }
+  | { t: 'car'; e: 'start' | 'stall' | 'stop' | 'crash' | 'door' | 'brake'; x: number; y: number; power: number }
   | { t: 'death' };
 
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 export const START = { x: 8.5, y: 9.5 };
 
 function rollLoot(s: { rng: number }, kind?: string): Partial<Record<ItemId, number>> {
@@ -163,8 +171,9 @@ export function seedChunk(s: GameState, m: GameMap, cx: number, cy: number) {
     s.carsDone[key] = 1;
     if (rand(s) < 0.5) for (let t = 0; t < 30; t++) { // a drivable car on a road
       const x = cx * CH + randInt(s, 0, CH - 1), y = cy * CH + randInt(s, 0, CH - 1);
-      if (tileAt(m, x, y) === Tile.Road && tileAt(m, x + 4, y) === Tile.Road && tileAt(m, x, y + 2) === Tile.Road && Math.hypot(x - s.player.x, y - s.player.y) > 8) {
-        s.cars.push({ id: s.nextId++, x: x + 0.5, y: y + 0.5, fx: 1, fy: 0, fuel: randInt(s, 20, TUNING.carStartFuel), speed: 0, noiseT: 0 }); break;
+      if (tileAt(m, x, y) === Tile.Road && Math.hypot(x - s.player.x, y - s.player.y) > 8) {
+        const c = settleCar(s, m, { id: s.nextId, x: x + 0.5, y: y + 0.5, fx: 1, fy: 0, fuel: randInt(s, 20, TUNING.carStartFuel), speed: 0, noiseT: 0, ehp: randInt(s, 45, 100), hp: randInt(s, 50, 100) });
+        if (c) { s.nextId++; s.cars.push(c); break; } // parked along the road, clear of walls and other cars
       }
     }
   }
@@ -208,7 +217,11 @@ export function createState(m: GameMap, seed: number, ch?: Character): GameState
     s.player.x = m.start.x; s.player.y = m.start.y;
     if (ch?.look === undefined) s.player.look = Math.floor(rand(s) * 8);
     resetDoors(m);
-    s.cars.push({ id: s.nextId++, x: m.start.x + 6, y: m.start.y + 0.5, fx: 1, fy: 0, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+    const spots = [[6, 0.5], [0.5, 6], [-6, 0.5], [0.5, -6], [9, 0.5], [0.5, 9], [-9, 0.5], [0.5, -9]].map(([dx, dy]) => [m.start!.x + dx, m.start!.y + dy]);
+    for (const [x, y] of [...spots.filter(([x, y]) => tileAt(m, x, y) === Tile.Road), ...spots]) { // a car nearby, parked where it fits, on the road if one is close
+      const c = settleCar(s, m, { id: s.nextId, x, y, fx: 1, fy: 0, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+      if (c) { s.nextId++; s.cars.push(c); break; }
+    }
     seedAround(s, m);
     s.zombies = s.zombies.filter((z) => Math.hypot(z.x - m.start!.x, z.y - m.start!.y) > 40); // a calm first minute
     return s;
@@ -236,13 +249,16 @@ export function createState(m: GameMap, seed: number, ch?: Character): GameState
 
 export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 
-export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [], player: { ...s.player, act: undefined } });
+/** Per-tick car fields that are not saved: a load starts with the wheel centred and no timers running. */
+const carTransient = (c: Car) => { const { steer: _s, revT: _r, hitT: _h, braking: _b, engT: _e, ...keep } = c; return keep; };
+export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [], player: { ...s.player, act: undefined }, cars: s.cars.map(carTransient) });
 
 /** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
 export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
   1: (r) => { r.barricades ??= []; r.generators ??= []; r.cars ??= []; },
   3: (r) => { r.npcs ??= []; r.npcSectors ??= {}; },
   2: (r) => { r.fires ??= []; r.crates ??= []; r.plots ??= []; r.cond ??= {}; },
+  4: (r) => { for (const c of (r.cars ?? []) as Car[]) { c.ehp ??= c.hp ?? 100; c.eng ??= 'off'; c.speed = Math.max(0, c.speed); } }, // v5: engine condition and state, signed speed
 };
 
 export type LoadResult = { state: GameState | null; backup?: string };
@@ -262,6 +278,7 @@ export function loadSave(json: string | null): LoadResult {
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
     s.barricades ??= []; s.generators ??= []; s.cars ??= [];
+    s.cars = s.cars.map((c) => { const k = carTransient(c); k.speed = 0; if (k.id === s.player.driving) k.eng = k.fuel > 0 && (k.ehp ?? 100) > 0 && (k.hp ?? 100) > 0 ? 'running' : 'off'; else if (k.eng) k.eng = 'off'; return k; }); // a load starts stopped; the driver's engine keeps running
     for (const z of s.zombies) z.wind ??= 0;
     return { state: s };
   } catch { return { state: null, backup: json }; }
@@ -272,4 +289,6 @@ export const deserialize = (json: string | null): GameState | null => loadSave(j
 export function repairPositions(s: GameState, m: GameMap): void {
   const fix = (o: { x: number; y: number }) => { const f = nearestFree(m, o.x, o.y); o.x = f.x; o.y = f.y; };
   fix(s.player); for (const z of s.zombies) fix(z); for (const c of s.containers) fix(c);
+  for (const c of s.cars) if (!poseClear(s, m, c)) { const f = nearestFree(m, c.x, c.y); c.x = f.x; c.y = f.y; settleCar(s, m, c); }
+  const car = s.cars.find((c) => c.id === s.player.driving); if (car) { s.player.x = car.x; s.player.y = car.y; }
 }

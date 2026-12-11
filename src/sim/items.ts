@@ -145,7 +145,8 @@ export const TUNING = {
   sightDay: 14, sightNight: 7, quietNoise: 2, sneakNoise: 3, walkNoise: 6, runNoise: 14, windup: 0.35,
   barricadeHp: 14, doorHp: 5, windowNoise: 22, zombieWindowSecs: 3, safehouseRegen: 0.35, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
   fireWoodSecs: 300, fireMaxSecs: 900, genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
-  carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carHitSpeed: 4, carRadius: 1.0, carCount: 3,
+  /** Speed (m/s) at which the camera is pulled back furthest while driving. */
+  carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carCount: 3,
   /** Seconds to search a crate (furniture takes half as long again). */
   searchSecs: 0.9,
   infectionSecs: 1500, zombieStart: 26, zombieCap: 60, respawnSecs: 20, dayLength: 2880, activeRadius: 96, seedRadius: 2,

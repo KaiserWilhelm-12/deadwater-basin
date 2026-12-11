@@ -66,25 +66,7 @@ describe('generator', () => {
   });
 });
 
-describe('cars', () => {
-  const r0 = TUNING.carRadius; // the legacy test town has one-tile roads: a 2 m wide car would not fit
-  beforeAll(() => { TUNING.carRadius = 0.45; }); afterAll(() => { TUNING.carRadius = r0; });
-  it('are driven, burn fuel, run infected down, and protect the driver', () => {
-    const s = fresh(); const car = s.cars[0];
-    s.player.x = car.x + 0.5; s.player.y = car.y; expect(contextAction(s)).toBe('DRIVE'); step(s, map, tap);
-    expect(s.player.driving).toBe(car.id);
-    spawnZombie(s, car.x, car.y + 6);
-    const fuel0 = car.fuel; run(s, 1.2, { ...idle, mx: 0, my: 1 }); // south along the road
-    expect(car.y).toBeGreaterThan(car.y - 1); expect(car.fuel).toBeLessThan(fuel0);
-    run(s, 8, { ...idle, mx: 0, my: 1 }); expect(s.kills).toBeGreaterThanOrEqual(1);
-    expect(s.player.hp).toBe(TUNING.playerMaxHp);
-    step(s, map, tap); expect(s.player.driving).toBe(0);
-  });
-  it('stop when out of fuel', () => {
-    const s = fresh(); const car = s.cars[0]; car.fuel = 0.5; s.player.x = car.x; s.player.y = car.y; step(s, map, tap);
-    run(s, 2, { ...idle, mx: 0, my: 1 }); expect(s.player.driving).toBe(0);
-  });
-});
+// cars: tests/vehicle.test.ts
 
 describe('old saves', () => {
   it('load with base-building fields defaulted', () => {

@@ -10,6 +10,7 @@ import { ActionBar, ActProgress, Prompt, touchOnly, UtilityBar } from './ui/hud/
 import { Toasts, useWarnings } from './ui/hud/Notices';
 import { CraftPanel, PackPanel, PackTab } from './ui/hud/Panels';
 import { RegionMap } from './ui/hud/RegionMap';
+import { DriveHud } from './ui/hud/Drive';
 
 const FPS_KEY = 'deadwater.fps';
 
@@ -38,8 +39,10 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
         <UtilityBar hud={hud} ctl={ctl} openMap={() => setMapOpen(true)} />
         <Moodles hud={hud} />
       </div>
-      <Hotbar hud={hud} ctl={ctl} />
-      <ActionBar hud={hud} ctl={ctl} pack={!!packTab} craft={craftOpen} togglePack={() => setPackTab((t) => (t ? null : 'items'))} toggleCraft={() => setCraftOpen((o) => !o)} />
+      {hud.drive ? <DriveHud hud={hud} ctl={ctl} /> : <>
+        <Hotbar hud={hud} ctl={ctl} />
+        <ActionBar hud={hud} ctl={ctl} pack={!!packTab} craft={craftOpen} togglePack={() => setPackTab((t) => (t ? null : 'items'))} toggleCraft={() => setCraftOpen((o) => !o)} />
+      </>}
       <Prompt hud={hud} />
       <ActProgress hud={hud} ctl={ctl} />
       <Toasts hud={hud} warnings={warnings} />

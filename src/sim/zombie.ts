@@ -2,6 +2,7 @@ import { isCrawler } from '../anim/look';
 import { zombieVsBarricade } from './base';
 import { woundFromHit } from './body';
 import { cancelAct } from './action';
+import { inCar } from './vehicle';
 import { FX, hasTrait } from './skills';
 import { TUNING } from './items';
 import { GameMap, isBlocked, moveWithCollision, setTile, Tile, tileAt } from './map';
@@ -70,7 +71,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     z.wind -= dt;
     if (z.wind <= 0) {
       z.atkCd = TUNING.zombieHitCd;
-      if (!s.dead && !p.driving && Math.hypot(p.x - z.x, p.y - z.y) <= 1.0 && p.hurtT <= 0) {
+      if (!s.dead && inReach(s, z, 1.0) && p.hurtT <= 0) {
         p.hp -= TUNING.zombieDmg * (hasTrait(p, 'frail') ? 1.3 : 1); p.hurtT = TUNING.playerInvuln; ev.push({ t: 'hurt' }); woundFromHit(s, ev); cancelAct(s, ev, 'Interrupted');
       }
     }
@@ -142,9 +143,16 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
   attack(s, z, Math.hypot(p.x - z.x, p.y - z.y), ev);
 }
 
+/** Can z reach the player? On foot, arm's length. A driver only through the window of a car that has (nearly) stopped. */
+function inReach(s: GameState, z: Zombie, r: number): boolean {
+  const p = s.player;
+  if (!p.driving) return Math.hypot(p.x - z.x, p.y - z.y) <= r;
+  const c = s.cars.find((k) => k.id === p.driving);
+  return !!c && Math.abs(c.speed) < 1 && inCar(c, z.x, z.y, r);
+}
 function attack(s: GameState, z: Zombie, d: number, ev: GameEvent[]) {
   const p = s.player;
-  if (s.dead || s.player.driving || d > 0.85 || z.atkCd > 0 || p.hurtT > 0) return; // a driver is out of reach
+  if (s.dead || z.atkCd > 0 || p.hurtT > 0 || !inReach(s, z, 0.85)) return; // a moving driver is out of reach
   z.wind = TUNING.windup;
   const dl = d || 1; z.fx = (p.x - z.x) / dl; z.fy = (p.y - z.y) / dl; // face the target for the lunge
   ev.push({ t: 'lunge', id: z.id });

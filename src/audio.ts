@@ -109,6 +109,14 @@ export class Sfx {
   doorBash() { if (!this.play('doorbash', 0.8)) { this.tone(90, 40, 0.25, 0.5); this.burst({ type: 'lowpass', f0: 900, dur: 0.15, gain: 0.4 }); } }
   windowSmash() { if (!this.play('window', 0.7)) this.burst({ type: 'highpass', f0: 3000, dur: 0.5, gain: 0.35 }); }
   carDoor() { if (!this.play('cardoor', 0.7)) this.tone(200, 70, 0.2, 0.3, 'square'); }
+  /** Starter cranking, a stall and a shutdown: synthesised (no recorded vehicle samples ship with the game). */
+  carCrank() { for (let i = 0; i < 5; i++) this.tone(70, 55, 0.09, 0.22, 'sawtooth', 0, i * 0.12); }
+  carStall() { this.tone(90, 30, 0.5, 0.25, 'sawtooth'); }
+  carStop() { this.tone(80, 25, 0.6, 0.18, 'sawtooth'); this.burst({ type: 'lowpass', f0: 400, dur: 0.4, gain: 0.12 }); }
+  /** Impact: power 0..1. */
+  carCrash(power: number) { this.burst({ type: 'lowpass', f0: 1800, f1: 300, dur: 0.35, gain: 0.25 + power * 0.45 }); this.tone(60, 30, 0.3, 0.3 + power * 0.3); if (power > 0.4) this.windowSmash(); }
+  /** Tyres scrubbing under hard braking. */
+  carSkid(power: number) { this.burst({ type: 'bandpass', f0: 2400, f1: 1600, q: 3, dur: 0.25 + power * 0.5, gain: 0.08 + power * 0.15 }); }
   /** A zombie lunging at you (dist in tiles, pan -1..1). */
   zombieAttack(dist: number, pan: number) {
     const g = Math.max(0, 0.7 * (1 - dist / 18)); if (g < 0.02) return;

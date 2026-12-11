@@ -22,6 +22,7 @@ import { Animator } from './anim/driver';
 import { SURVIVORS } from './anim/look';
 import { INFECTED_LAYER_IDS, loadLayers, makeSurvivorFigure } from './anim/layered';
 import { applyBarricades, contextAction, placeCars } from './sim/base';
+import { classOf, engineHp, engineState, type EngineState } from './sim/vehicle';
 import { BaseLayer } from './baselayer';
 import { loadProps } from './anim/propsheet';
 import { type Figure, makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATLASES } from './anim/sprites';
@@ -43,6 +44,8 @@ export interface Hud {
   place: string; attribution: string; creating: boolean;
   /** The timed action under way, for the progress bar. */
   act: { label: string; frac: number } | null;
+  /** The dashboard while driving (speed m/s, signed; fuel and tank in fuel units; conditions 0..100). */
+  drive: { name: string; speed: number; fuel: number; tank: number; engine: number; body: number; state: EngineState } | null;
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
@@ -53,7 +56,7 @@ export interface MapInfo {
   player: () => { x: number; y: number; fx: number; fy: number }; seen: () => Record<string, 1>; cars: () => { x: number; y: number }[]; attribution: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; pedal(which: 'throttle' | 'brake' | 'handbrake', on: boolean): void; engine(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
   create(ch: Character): void; take(cid: number, id: ItemId): void; crateMove(id: ItemId, toCrate: boolean): void; drop(id: ItemId): void;
 }
 
@@ -157,6 +160,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     crateMove: (id, toCrate) => { const c = crateNear(s); if (c) crateMove(s, c.id, id, toCrate); },
     craft: (id, n) => { cmdQ = { t: 'craft', id, n }; },
     cancel: () => { cmdQ = { t: 'cancel' }; },
+    pedal: (which, on) => { input.pedals = { ...input.pedals, [which]: on }; },
+    engine: () => { cmdQ = { t: 'engine' }; },
     cycleQuality: () => { const k = Object.keys(PRESETS); store.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
@@ -166,7 +171,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); cw.rebuildAll(); /* the new game put every smashed window back */ store.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
-    e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
+    e: ctl.interact, f: () => { if (s.player.driving) ctl.engine(); }, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
     ...Object.fromEntries([4, 5, 6, 7, 8, 9].map((n) => [String(n), () => { const slots: [string, boolean][] = [...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0).map((w) => [w, true] as [string, boolean]), ...(['kit', 'genset', 'fuel'] as const).filter((i) => (s.inv[i] ?? 0) > 0).map((i) => [i, false] as [string, boolean])]; const sl = slots[n - 4]; if (sl) { if (sl[1]) ctl.equip(sl[0] as WeaponId); else ctl.use(sl[0] as ItemId); } }])),
     m: ctl.toggleMute, q: () => { const o = ['fists' as WeaponId, ...WEAPON_IDS.filter((w) => (s.inv[w as ItemId] ?? 0) > 0)]; ctl.equip(o[(o.indexOf(s.weapon) + 1) % o.length] as any); }, r: () => s.dead && ctl.restart(),
   };
@@ -189,6 +194,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         toast(txt ? `Found ${txt}` : 'Empty');
       } else if (e.t === 'msg') toast(e.text);
       else if (e.t === 'act' && e.phase === 'done') sfx.use();
+      else if (e.t === 'car') { if (e.e === 'door') sfx.carDoor(); else if (e.e === 'start') sfx.carCrank(); else if (e.e === 'stall') sfx.carStall(); else if (e.e === 'stop') sfx.carStop(); else if (e.e === 'crash') { sfx.carCrash(e.power); flash = Math.max(flash, 0.15 * e.power); } else if (e.e === 'brake') sfx.carSkid(e.power); }
       else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
       else if (e.t === 'hurt') { flash = 0.35; sfx.hurt(); pAnim.trigger('hurt'); }
       else if (e.t === 'death') { toast('You died'); save(); sfx.death(); }
@@ -210,7 +216,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       const d = input.direction();
       const w = screenDirToWorld(d.x, d.y);
       const mag = Math.min(1, Math.hypot(d.x, d.y));
-      handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld, interact: interactQ, cmd: cmdQ }));
+      handle(step(s, map, { mx: w.x * mag, my: w.y * mag, attack: input.attackHeld && !s.player.driving, interact: interactQ, cmd: cmdQ, drive: s.player.driving ? input.drive() : undefined }));
       interactQ = false; cmdQ = null;
       acc -= TUNING.dt;
       perf.sim.push(performance.now() - ts0);
@@ -226,9 +232,11 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; const tl = tileAt(map, p.x, p.y); sfx.footstep(playerNoise(mag), tl === Tile.Floor ? 'wood' : tl === Tile.Road || tl === Tile.Pave ? 'concrete' : 'grass'); }
     }
     // vehicle, campfire and barricade sounds: all driven from state, so they also work after a load
-    if ((p.driving > 0) !== wasDriving) { wasDriving = p.driving > 0; sfx.carDoor(); }
-    if (wasDriving) { const car = s.cars.find((c) => c.id === p.driving); sfx.setEngine(!!car, car ? Math.min(1, Math.abs(car.speed) / 12) : 0); } else if (engineOn) sfx.setEngine(false);
-    engineOn = wasDriving;
+    { // the engine bed follows the sim: on only while it runs; pitch rides speed and the pedal
+      const car = p.driving ? s.cars.find((c) => c.id === p.driving) : undefined, run = !!car && car.eng === 'running';
+      if (run) sfx.setEngine(true, Math.min(1, Math.abs(car!.speed) / classOf(car!).top * 0.8 + (input.drive().throttle ? 0.2 : 0))); else if (engineOn) sfx.setEngine(false);
+      engineOn = run; wasDriving = !!car;
+    }
     if ((fireT -= frameDt) <= 0) { fireT = 0.3; let fd = Infinity; for (const f of s.fires) if (f.lit) fd = Math.min(fd, Math.hypot(f.x - p.x, f.y - p.y)); sfx.setCampfire(fd); }
     if ((bashT -= frameDt) <= 0) { let hp = 0, near = false; for (const b of s.barricades) { hp += b.hp; if (Math.hypot(b.x - p.x, b.y - p.y) < 14) near = true; } if (near && s.barricades.length === lastBarN && hp < lastBarHp - 0.01) { sfx.doorBash(); bashT = 0.6; } lastBarHp = hp; lastBarN = s.barricades.length; }
     groanT -= frameDt;
@@ -309,6 +317,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         hp: p.hp, stamina: p.stamina ?? 1, hunger: p.hunger, thirst: p.thirst, inv: { ...s.inv }, weapon: s.weapon, day: dayNumber(s), kills: s.kills,
         dead: s.dead, secs: s.time, canLoot: near !== null, ctx: near !== null && !p.driving ? null : contextAction(s, map), fps, zoom: input.zoom, toasts: toasts.map(({ id, text }) => ({ id, text })), resumed, muted: sfx.muted, sneak: input.sneakTouch, quality: PRESETS[quality] ? quality : 'balanced', place: placeName(map, p.x, p.y) + (inSafehouse(s, map) ? ' · Safehouse' : ''), attribution: map.attribution ?? '', creating,
         act: p.act ? { label: p.act.label, frac: Math.min(1, p.act.t / p.act.dur) } : null,
+        drive: (() => { const c = p.driving ? s.cars.find((k) => k.id === p.driving) : undefined; return c ? { name: classOf(c).name, speed: c.speed, fuel: c.fuel, tank: classOf(c).tank, engine: engineHp(c), body: c.hp ?? 100, state: engineState(c) } : null; })(),
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,

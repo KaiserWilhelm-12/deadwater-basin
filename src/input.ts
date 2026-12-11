@@ -1,4 +1,5 @@
 import type { Vec } from './sim/iso';
+import type { DriveInput } from './sim/vehicle';
 
 export const ZOOM_MIN = 0.4;
 export const ZOOM_MAX = 1.75;
@@ -21,6 +22,8 @@ export class Input {
   /** Touch sneak toggle: scales the stick to a quiet creep (Shift does the same on a keyboard). */
   sneakTouch = false;
   private mouseDown = false;
+  /** Touch pedals while driving, set by the HUD buttons (each tracks its own finger). */
+  pedals = { throttle: false, brake: false, handbrake: false };
   /** Called once per key press (for interact / item hotkeys). */
   onKey: (key: string) => void = () => {};
 
@@ -31,6 +34,7 @@ export class Input {
     el.addEventListener('pointermove', this.move);
     el.addEventListener('pointerup', this.up);
     el.addEventListener('pointercancel', this.up);
+    el.addEventListener('lostpointercapture', this.up);
     el.addEventListener('wheel', this.wheel, { passive: false });
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
@@ -39,6 +43,28 @@ export class Input {
       this.keys.add(k);
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    // a finger or key that is down when the page loses focus never sends its 'up': release everything so the car does not run on
+    window.addEventListener('blur', this.release);
+    window.addEventListener('pagehide', this.release);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.release(); });
+  }
+
+  /** Let go of every control: keys, stick, pedals, attack. */
+  release = () => {
+    this.keys.clear(); this.mouseDown = false; this.touchAttack = false;
+    this.pedals = { throttle: false, brake: false, handbrake: false };
+    this.stickId = null; this.stick = { x: 0, y: 0 }; this.stickView = { ...this.stickView, active: false }; this.pointers.clear();
+  };
+
+  /** Pedals and wheel while driving: the stick's sideways push steers (analog), the HUD pedals or W/S (arrows) accelerate and brake, Space is the handbrake. */
+  drive(): DriveInput {
+    const k = this.keys;
+    const ks = (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0);
+    const sx = this.stick.x, steer = ks || Math.sign(sx) * Math.min(1, Math.abs(sx) / 0.85);
+    return {
+      steer, throttle: this.pedals.throttle || k.has('w') || k.has('arrowup') ? 1 : 0, brake: this.pedals.brake || k.has('s') || k.has('arrowdown') ? 1 : 0,
+      handbrake: this.pedals.handbrake || k.has(' '),
+    };
   }
 
   /** Combined stick + keyboard direction (call once per frame). */
@@ -84,6 +110,7 @@ export class Input {
 
   private up = (e: PointerEvent) => {
     if (e.pointerType === 'mouse') { this.mouseDown = false; return; }
+    if (!this.pointers.has(e.pointerId)) return;
     this.pointers.delete(e.pointerId);
     if (e.pointerId === this.stickId) {
       this.stickId = null; this.stick = { x: 0, y: 0 }; this.stickView = { ...this.stickView, active: false };

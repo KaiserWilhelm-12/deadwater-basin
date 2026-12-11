@@ -4,7 +4,8 @@ import { attackMult, moveMult, tickBody, treat } from './body';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import { GameMap, moveWithCollision } from './map';
 import { losClear } from './path';
-import { inSafehouse, interactBase, tickBase } from './base';
+import { inSafehouse, interactBase, tickBase, toggleEngine } from './base';
+import { inCar, NO_DRIVE, type DriveInput } from './vehicle';
 import { cancelAct, MOBILE, planUse, runPlan, startAct, tickAct } from './action';
 import { tapAction } from './utilities';
 import { wildAction } from './homestead';
@@ -19,10 +20,12 @@ export interface StepInput {
   /** World-space move vector, length 0..1. */
   mx: number; my: number;
   attack: boolean; interact: boolean;
-  /** A command from the HUD (use an item, craft, cancel the running action), applied inside the tick like any other input. */
+  /** A command from the HUD (use an item, craft, cancel the running action, the engine button), applied inside the tick like any other input. */
   cmd?: Command | null;
+  /** Pedals and wheel while driving (the move vector is ignored then). */
+  drive?: DriveInput;
 }
-export type Command = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n?: number } | { t: 'cancel' };
+export type Command = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n?: number } | { t: 'cancel' } | { t: 'engine' };
 
 const have = (s: GameState, id: ItemId) => s.inv[id] ?? 0;
 const addItem = (s: GameState, id: ItemId, n: number) => { s.inv[id] = have(s, id) + n; };
@@ -149,6 +152,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   if (input.cmd) {
     const c = input.cmd;
     if (c.t === 'cancel') cancelAct(s, ev);
+    else if (c.t === 'engine') toggleEngine(s, ev);
     else startAct(s, m, c.t === 'use' ? { t: 'use', id: c.id } : { t: 'craft', id: c.id, n: Math.max(1, Math.min(20, c.n ?? 1)) }, ev);
   }
   const mag0 = Math.min(1, Math.hypot(input.mx, input.my));
@@ -157,7 +161,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   if (slow < 1 && mag0 > slow) { input = { ...input, mx: (input.mx / mag0) * slow, my: (input.my / mag0) * slow }; }
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
   tickNpcs(s, m, dt, ev); tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev);
-  const driving = tickBase(s, m, input.mx, input.my, dt, ev);
+  const driving = tickBase(s, m, input.drive ?? NO_DRIVE, dt, ev);
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;
   if (Math.hypot(p.vx, p.vy) < 0.01 && !tx && !ty) { p.vx = 0; p.vy = 0; }
@@ -165,7 +169,8 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   if (!driving && vm > 0) {
     const sp = (speedFor(vm > 0.8 && st <= 0.01 ? 0.75 : vm) / vm) * moveMult(p) * weightMult(s) * coldMult(s); // out of stamina: no sprinting; injuries and a heavy pack slow you
     const n = moveWithCollision(m, p.x, p.y, p.vx * sp * dt, p.vy * sp * dt);
-    p.x = n.x; p.y = n.y;
+    const car = (x: number, y: number) => s.cars.some((c) => Math.abs(c.x - x) < 4 && Math.abs(c.y - y) < 4 && inCar(c, x, y, 0.3)); // parked cars are solid; already inside one (an old save) walks free
+    if (!car(n.x, n.y) || car(p.x, p.y)) { p.x = n.x; p.y = n.y; } else if (!car(n.x, p.y)) p.x = n.x; else if (!car(p.x, n.y)) p.y = n.y;
   }
   const sprintSecs = TUNING.staminaSprintSecs * FX.staminaMul(p.skills.fitness.lvl) * (hasTrait(p, 'fit') ? 1.3 : 1) * (hasTrait(p, 'lungs') ? 0.6 : 1);
   if (!driving && vm > 0.8 && st > 0) xp(s, 'fitness', dt * 0.5, ev); else if (!driving && vm > 0.05 && vm < 0.45) xp(s, 'stealth', dt * 0.25, ev);

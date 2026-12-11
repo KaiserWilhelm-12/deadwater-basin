@@ -5,15 +5,15 @@ import { ITEM_NAMES, ITEMS, ItemId, TUNING } from './items';
 import { canTreat, treat } from './body';
 import { FX } from './skills';
 import { GameMap } from './map';
-import { planWorldItem, WORLD_ITEMS, WorldItem } from './base';
+import { planEnter, planWorldItem, WORLD_ITEMS, WorldItem } from './base';
 import { planCraft } from './craft';
 import { planFish, planForage, xpGain } from './homestead';
 import { planTap } from './utilities';
 import type { GameEvent, GameState } from './state';
 
-export type ActKind = 'eat' | 'drink' | 'pills' | 'bandage' | 'splint' | 'craft' | 'cook' | 'search' | 'repair' | 'refuel' | 'build' | 'place' | 'plant' | 'forage' | 'fish' | 'tap';
+export type ActKind = 'eat' | 'drink' | 'pills' | 'bandage' | 'splint' | 'craft' | 'cook' | 'search' | 'repair' | 'refuel' | 'build' | 'place' | 'plant' | 'forage' | 'fish' | 'tap' | 'enter';
 /** What started the action; re-planned at completion, so the world may have changed in between. */
-export type ActSrc = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n: number } | { t: 'search'; cid: number } | { t: 'fish' } | { t: 'forage' } | { t: 'tap' };
+export type ActSrc = { t: 'use'; id: ItemId } | { t: 'craft'; id: string; n: number } | { t: 'search'; cid: number } | { t: 'fish' } | { t: 'forage' } | { t: 'tap' } | { t: 'enter'; car: number };
 export interface Act { src: ActSrc; kind: ActKind; label: string; t: number; dur: number }
 /** An action that cannot happen (err: '' means fail quietly), or how long it takes and its effect, applied once at the end. */
 export type Plan = { err: string } | { kind: ActKind; label: string; secs: number; apply: () => GameEvent[] };
@@ -32,6 +32,7 @@ export function planOf(s: GameState, m: GameMap, src: ActSrc): Plan {
     case 'fish': return planFish(s, m);
     case 'forage': return planForage(s, m);
     case 'tap': return planTap(s, m);
+    case 'enter': return planEnter(s, src.car);
   }
 }
 

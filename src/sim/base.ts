@@ -5,7 +5,8 @@ import type { GameEvent, GameState, Zombie } from './state';
 import { FX } from './skills';
 import { tapAction } from './utilities';
 import { xpGain, homeAction, homeInteract, planHome, wildAction } from './homestead';
-import { runPlan, type Plan } from './action';
+import { runPlan, startAct, type Plan } from './action';
+import { classOf, doorReach, driveTick, engineHp, exitSpots, inCar, settleCar, standable, startEngine, stopEngine, type DriveInput } from './vehicle';
 
 /** The player's claimed building, if they stand inside it and one of its doors is barricaded. */
 export function inSafehouse(s: GameState, m: GameMap): boolean {
@@ -46,8 +47,8 @@ export function applyBarricades(s: GameState, m: GameMap) {
 /** A few drivable cars parked on the road crossings (separate from the solid parked props). */
 export function placeCars(s: GameState, m: GameMap) {
   for (const [x, y] of [[8.5, 24.5], [24.5, 8.5], [40.5, 40.5]].slice(0, TUNING.carCount)) {
-    const p = nearestFree(m, x, y);
-    s.cars.push({ id: s.nextId++, x: p.x, y: p.y, fx: 0, fy: 1, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+    const p = nearestFree(m, x, y), c = settleCar(s, m, { id: s.nextId, x: p.x, y: p.y, fx: 0, fy: 1, fuel: TUNING.carStartFuel, speed: 0, noiseT: 0 });
+    if (c) { s.nextId++; s.cars.push(c); } // the old test town's one-tile lanes are too narrow for most cars: those are left out
   }
 }
 
@@ -69,12 +70,14 @@ export function planWorldItem(s: GameState, m: GameMap, id: WorldItem): Plan {
   const take = () => { s.inv[id] = have(s, id) - 1; };
   const carp = FX.workTime(p.skills.carpentry.lvl);
   if (id === 'repair') {
-    const c = nearest(s.cars, p.x, p.y, 2.4);
+    const c = carBeside(s);
     if (!c) return { err: 'Stand next to a car to repair it' };
-    if ((c.hp ?? 100) >= 99) return { err: 'It is in good shape' };
+    if ((c.hp ?? 100) >= 99 && engineHp(c) >= 99) return { err: 'It is in good shape' };
+    if (Math.abs(c.speed) > 0.2) return { err: 'Wait for it to stop' };
     return { kind: 'repair', label: 'Repairing the car', secs: 8 * FX.workTime(p.skills.mechanics.lvl), apply: () => {
-      take(); c.hp = Math.min(100, (c.hp ?? 100) + 45 * FX.repairMul(p.skills.mechanics.lvl));
-      const ev: GameEvent[] = [msg(`Car repaired (${Math.round(c.hp)}%)`)]; xpGain(s, 'mechanics', 10, ev); return ev;
+      const mul = FX.repairMul(p.skills.mechanics.lvl);
+      take(); c.hp = Math.min(100, (c.hp ?? 100) + 45 * mul); c.ehp = Math.min(100, engineHp(c) + 30 * mul);
+      const ev: GameEvent[] = [msg(`Car repaired: body ${Math.round(c.hp)}%, engine ${Math.round(c.ehp)}%`)]; xpGain(s, 'mechanics', 10, ev); return ev;
     } };
   }
   if (id === 'wallkit') {
@@ -112,9 +115,10 @@ export function planWorldItem(s: GameState, m: GameMap, id: WorldItem): Plan {
     if (!insideAny(m, x, y) || isBlocked(m, x, y)) return { err: 'Set the generator down indoors, in the open' };
     return { kind: 'place', label: 'Setting down the generator', secs: 2, apply: () => { s.generators.push({ id: s.nextId++, x, y, fuel: 0, on: false, t: 0 }); take(); return [msg('Generator placed. Add fuel, then start it')]; } };
   }
-  const g = nearest(s.generators, p.x, p.y, 1.8), c = nearest(s.cars, p.x, p.y, 2.2);
+  const g = nearest(s.generators, p.x, p.y, 1.8), c = carBeside(s);
   if (g && (!c || dist(g, p.x, p.y) <= dist(c, p.x, p.y))) return { kind: 'refuel', label: 'Refuelling the generator', secs: 3, apply: () => { g.fuel += TUNING.genFuelSecs; take(); return [msg('Generator refuelled')]; } };
-  if (c) return { kind: 'refuel', label: 'Refuelling the car', secs: 4, apply: () => { c.fuel += TUNING.carFuelCan; take(); const ev: GameEvent[] = [msg('Car refuelled')]; xpGain(s, 'mechanics', 1, ev); return ev; } };
+  if (c && c.fuel >= classOf(c).tank - 1) return { err: 'The tank is full' };
+  if (c) return { kind: 'refuel', label: 'Refuelling the car', secs: 4, apply: () => { c.fuel = Math.min(classOf(c).tank, c.fuel + TUNING.carFuelCan); take(); const ev: GameEvent[] = [msg('Car refuelled')]; xpGain(s, 'mechanics', 1, ev); return ev; } };
   return { err: 'Nothing here to refuel' };
 }
 /** Apply a world item now (the instant API kept for scripts and tests). */
@@ -125,12 +129,8 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   const p = s.player;
   if (p.driving) { exitCar(s, m, ev); return true; }
   if (npcInteract(s, ev)) return true;
-  const car = nearest(s.cars, p.x, p.y, 1.7);
-  if (car) {
-    if (car.fuel <= 0) { ev.push(msg('Out of fuel')); return true; }
-    if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. Use a repair kit on it')); return true; }
-    p.driving = car.id; p.x = car.x; p.y = car.y; ev.push(msg('Driving. Tap the action button to get out')); return true;
-  }
+  const car = carAtDoor(s);
+  if (car) { startAct(s, m, { t: 'enter', car: car.id }, ev); return true; }
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) {
     if (!g.on && g.fuel <= 0) { ev.push(msg('Generator needs fuel')); return true; }
@@ -186,7 +186,7 @@ function doorNear(s: GameState, m: GameMap) {
 export function contextAction(s: GameState, m?: GameMap): string | null {
   const p = s.player;
   if (p.driving) return 'EXIT CAR';
-  if (nearest(s.cars, p.x, p.y, 1.7)) return 'DRIVE';
+  if (carAtDoor(s)) return 'DRIVE';
   const nc = npcContext(s); if (nc) return nc;
   const g = nearest(s.generators, p.x, p.y, 1.4);
   if (g) return g.on ? 'STOP' : 'START';
@@ -200,11 +200,39 @@ export function contextAction(s: GameState, m?: GameMap): string | null {
   return m ? tapAction(s, m) ?? wildAction(s, m) : null;
 }
 
-function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {
+/** A car with a side door within reach of the player. */
+export const carAtDoor = (s: GameState) => s.cars.find((c) => Math.abs(c.x - s.player.x) < 5 && Math.abs(c.y - s.player.y) < 5 && Math.abs(c.speed) < 0.5 && doorReach(c, s.player.x, s.player.y)) ?? null;
+/** A car the player is standing beside (for refuelling and repairs). */
+const carBeside = (s: GameState) => s.cars.find((c) => Math.abs(c.x - s.player.x) < 5 && Math.abs(c.y - s.player.y) < 5 && inCar(c, s.player.x, s.player.y, 1.2)) ?? null;
+
+/** Getting in: a moment at the door, then behind the wheel with the engine cranking. */
+export function planEnter(s: GameState, carId: number): Plan {
+  const c = s.cars.find((k) => k.id === carId), p = s.player;
+  if (!c || p.driving || s.dead || Math.abs(c.speed) > 0.5 || !doorReach(c, p.x, p.y, 1.6)) return { err: '' };
+  return { kind: 'enter', label: 'Getting in', secs: 0.7, apply: () => {
+    p.driving = c.id; p.x = c.x; p.y = c.y; p.vx = 0; p.vy = 0;
+    const ev: GameEvent[] = [{ t: 'car', e: 'door', x: c.x, y: c.y, power: 0 }];
+    startEngine(s, c, ev);
+    return ev;
+  } };
+}
+
+/** Getting out by the first door with room to stand, never into a wall or another car. Refused while moving or boxed in. */
+export function exitCar(s: GameState, m: GameMap, ev: GameEvent[]) {
   const p = s.player, car = s.cars.find((c) => c.id === p.driving);
-  p.driving = 0;
-  if (car) { car.speed = 0; const f = nearestFree(m, car.x + 1.1, car.y + 0.4); p.x = f.x; p.y = f.y; }
-  ev.push(msg('Out of the car'));
+  if (!car) { p.driving = 0; return; }
+  if (Math.abs(car.speed) > 2) { ev.push(msg('Slow down first')); return; }
+  const spot = exitSpots(car).find(([x, y]) => standable(s, m, car, x, y));
+  if (!spot) { ev.push(msg('No room to open a door')); return; }
+  stopEngine(car, ev); car.speed = 0; car.steer = 0;
+  p.driving = 0; p.x = spot[0]; p.y = spot[1]; p.vx = 0; p.vy = 0;
+  const d = Math.hypot(spot[0] - car.x, spot[1] - car.y) || 1; p.fx = (spot[0] - car.x) / d; p.fy = (spot[1] - car.y) / d;
+  ev.push({ t: 'car', e: 'door', x: car.x, y: car.y, power: 0 });
+}
+/** The engine button on the dashboard. */
+export function toggleEngine(s: GameState, ev: GameEvent[]) {
+  const car = s.cars.find((c) => c.id === s.player.driving); if (!car) return;
+  if (car.eng === 'running' || car.eng === 'starting') stopEngine(car, ev); else startEngine(s, car, ev);
 }
 
 /** Infected pound on a barricade they are stuck behind. */
@@ -213,35 +241,13 @@ export function zombieVsBarricade(s: GameState, z: Zombie, dt: number) {
   for (const b of s.barricades) if (dist(b, z.x, z.y) < TUNING.barricadeReach) b.hp -= TUNING.zombieBarricadeDps * dt;
 }
 
-/** Drive: the car follows the stick, burns fuel, is loud, and runs infected down. */
-function driveCar(s: GameState, m: GameMap, mx: number, my: number, dt: number, ev: GameEvent[]) {
-  const p = s.player, car = s.cars.find((c) => c.id === p.driving);
-  if (!car) { p.driving = 0; return; }
-  const mag = Math.min(1, Math.hypot(mx, my));
-  if (mag > 0.05) { car.fx = mx / mag; car.fy = my / mag; }
-  const cond = (car.hp ??= 100);
-  const want = mag * TUNING.carSpeed * (0.45 + 0.55 * (cond / 100)); // a battered car is slow
-  car.speed += (want - car.speed) * Math.min(1, dt * 3); // gentle accel / brake
-  const n = moveWithCollision(m, car.x, car.y, car.fx * car.speed * dt, car.fy * car.speed * dt, TUNING.carRadius);
-  if (Math.hypot(n.x - car.x, n.y - car.y) < car.speed * dt * 0.4) { if (car.speed > 4) { car.hp = Math.max(0, cond - car.speed * dt * 2.2); s.noises.push({ x: car.x, y: car.y, r: 25, t: 0.6 }); } car.speed *= 0.5; } // scraping a wall: a hard hit damages it
-  car.x = n.x; car.y = n.y; p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy;
-  if (car.speed > 0.4) {
-    car.fuel -= TUNING.carBurn * dt; car.noiseT -= dt;
-    if (car.noiseT <= 0) { car.noiseT = TUNING.carNoiseEvery; s.noises.push({ x: car.x, y: car.y, r: TUNING.carNoiseR, t: 0.8 }); }
-  }
-  if (car.speed >= TUNING.carHitSpeed)
-    for (const z of [...s.zombies]) if (dist(z, car.x, car.y) < 0.95) {
-      car.hp = Math.max(0, (car.hp ?? 100) - 1.2);
-      s.zombies = s.zombies.filter((o) => o !== z); s.kills++; ev.push({ t: 'hit', x: z.x, y: z.y }, { t: 'kill', x: z.x, y: z.y });
-    }
-  if (car.fuel <= 0) { car.fuel = 0; ev.push(msg('Out of fuel')); exitCar(s, m, ev); }
-  else if ((car.hp ?? 100) <= 0) { ev.push(msg('The engine is wrecked. A repair kit might bring it back')); exitCar(s, m, ev); }
-}
-
 /** Per-tick base systems: driving, generators, broken barricades. Returns true while the player is driving (so step skips walking). */
-export function tickBase(s: GameState, m: GameMap, mx: number, my: number, dt: number, ev: GameEvent[]): boolean {
-  const driving = s.player.driving > 0;
-  if (driving) driveCar(s, m, mx, my, dt, ev);
+export function tickBase(s: GameState, m: GameMap, drive: DriveInput, dt: number, ev: GameEvent[]): boolean {
+  const p = s.player, car = p.driving ? s.cars.find((c) => c.id === p.driving) : undefined;
+  if (p.driving && !car) p.driving = 0;
+  const driving = !!car;
+  if (car) { driveTick(s, m, car, drive, dt, ev); p.x = car.x; p.y = car.y; p.fx = car.fx; p.fy = car.fy; }
+  for (const c of s.cars) if (c !== car && c.speed !== 0) { c.speed = Math.sign(c.speed) * Math.max(0, Math.abs(c.speed) - 6 * dt); } // nobody at the wheel: it stops
   for (const g of s.generators) {
     if (!g.on) continue;
     g.fuel -= dt; g.t -= dt;

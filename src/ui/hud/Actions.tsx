@@ -63,7 +63,7 @@ export function ActProgress({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
 }
 export function Prompt({ hud }: { hud: Hud }) {
   const c = context(hud);
-  if (!c || touchOnly || hud.dead || hud.act) return null;
+  if (!c || touchOnly || hud.dead || hud.act || hud.drive) return null; // driving: the EXIT pedal carries it
   return <div className={`dw-glass hud-prompt${c.live ? '' : ' dim'}`}><span className="dw-kbd">E</span>{c.text}</div>;
 }
 

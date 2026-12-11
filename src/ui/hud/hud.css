@@ -72,3 +72,30 @@
 @media (pointer: coarse) { .hud-util-btn { min-height: var(--dw-touch); min-width: var(--dw-touch); justify-content: center; } .hud-fps { min-height: 28px; } }
 @media (max-width: 900px) { .hud-hotbar { bottom: calc(var(--safe-b) + 112px); } .hud-prompt, .hud-progress { bottom: calc(var(--safe-b) + 190px); } }
 @media (prefers-reduced-motion: reduce) { .hud-stat.low .dw-icon { animation: none; } .hud-prompt { animation: none; } .hud-progress .fill { transition: none; } }
+
+/* driving: pedals bottom right (thumb reach), dashboard bottom centre (touches pass through it to the steering stick) */
+.hud-drive { position: absolute; right: var(--safe-r); bottom: var(--safe-b); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; pointer-events: auto; }
+.hud-drive .row { display: flex; align-items: flex-end; gap: 10px; }
+.hud-pedal { position: relative; display: flex; align-items: center; justify-content: center; width: 80px; height: 80px; padding: 4px; font: bold var(--dw-fs-xs) var(--dw-mono); letter-spacing: 0.06em; text-transform: uppercase; text-align: center; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.hud-pedal .dw-kbd { position: absolute; top: 3px; right: 3px; }
+.hud-pedal.gas { width: 88px; height: 124px; border-color: var(--dw-sage); }
+.hud-pedal.brake { width: 88px; height: 88px; border-color: var(--dw-red); }
+.hud-pedal.hand { width: 68px; height: 68px; }
+.hud-pedal.small { width: 76px; height: 64px; }
+.hud-pedal.exit { border-color: var(--dw-amber2); color: var(--dw-amber); }
+.hud-pedal:active { filter: brightness(1.35); transform: translateY(1px); }
+.hud-dash { position: absolute; left: 50%; bottom: var(--safe-b); transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 8px 12px; pointer-events: none; min-width: 300px; }
+.hud-dash .spd { display: flex; flex-direction: column; align-items: center; min-width: 62px; }
+.hud-dash .spd b { font: bold 30px var(--dw-mono); line-height: 1; }
+.hud-dash .spd span { color: var(--dw-dim); font-size: var(--dw-fs-xs); }
+.hud-dash .spd i { font: bold var(--dw-fs-s) var(--dw-mono); font-style: normal; color: var(--dw-sage); }
+.hud-dash .spd i.rev { color: var(--dw-amber); }
+.hud-dash .col { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.hud-dash .name { font-size: var(--dw-fs-xs); letter-spacing: 0.05em; text-transform: uppercase; color: var(--dw-muted); }
+.hud-dash .eng.running { color: var(--dw-sage); } .hud-dash .eng.starting, .hud-dash .eng.stalled { color: var(--dw-amber); } .hud-dash .eng.nofuel, .hud-dash .eng.disabled { color: var(--dw-red); }
+.hud-dash .meter { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 6px; font-size: var(--dw-fs-xs); color: var(--dw-dim); }
+.hud-dash .bar { height: 5px; background: rgba(0, 0, 0, 0.5); border: 1px solid var(--dw-line2); }
+.hud-dash .fill { display: block; height: 100%; background: var(--dw-sage); }
+.hud-dash .fill.bad { background: var(--dw-red); }
+.hud-dash .warn { color: var(--dw-red); font: bold var(--dw-fs-xs) var(--dw-mono); letter-spacing: 0.06em; text-transform: uppercase; }
+@media (max-width: 900px) { .hud-dash { bottom: calc(var(--safe-b) + 150px); min-width: 0; } }
