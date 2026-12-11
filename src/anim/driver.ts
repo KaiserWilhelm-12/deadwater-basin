@@ -21,7 +21,7 @@ export class Animator {
   yaw = 0; phase = 0; amp = 0; crouch = 0; lean = 0; aim = 0;
   private speed = 0; private t = 0; private swingT = -1; private recoil = 0; private flinch = 0; private deathT = 0; private init = false;
 
-  constructor(public kind: 'player' | 'zombie', private limp = false) {}
+  constructor(public kind: 'player' | 'zombie', private limp = false, private seed = 0) {}
 
   trigger(e: Trigger) {
     if (e === 'swing') this.swingT = 0;
@@ -48,7 +48,7 @@ export class Animator {
       aimT = i.weapon === 'pistol' ? 0.6 : 0;
     } else {
       const n = Math.min(1, this.speed / TUNING.speedChase);
-      ampT = n * 0.9; step = 0.4; aimT = i.chase ? 1 : 0.25; leanT = i.chase ? 0.1 : 0;
+      ampT = n * 0.9; step = 0.4 * (0.85 + 0.3 * this.seed); // each infected has its own stride length aimT = i.chase ? 1 : 0.25; leanT = i.chase ? 0.1 : 0;
     }
     this.amp = approach(this.amp, ampT, 15, dt);
     this.crouch = approach(this.crouch, crouchT, 15, dt);
@@ -64,7 +64,7 @@ export class Animator {
     const lunge = (i.wind ?? 0) > 0 ? 1 - (i.wind ?? 0) / TUNING.windup : -1;
     return {
       kind: this.kind, phase: this.phase, amp: this.amp, crouch: this.crouch, lean: this.lean, aim: this.aim,
-      swing: this.swingT, recoil: this.recoil, flinch, lunge, death: this.deathT, limp: this.limp, weapon: i.weapon, t: this.t,
+      swing: this.swingT, recoil: this.recoil, flinch, lunge, death: this.deathT, limp: this.limp, weapon: i.weapon, t: this.t, seed: this.seed,
     };
   }
 }

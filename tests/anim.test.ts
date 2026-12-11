@@ -43,4 +43,22 @@ describe('anim', () => {
     expect(new Set([0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => zombieLook(i).name)).size).toBe(9);
     expect(zombieLook(7)).toEqual(zombieLook(7));
   });
+  it('infected with different seeds do not animate in lockstep', async () => {
+    const { pickClip } = await import('../src/anim/sprites');
+    const frames = new Set([0, 0.2, 0.4, 0.6, 0.8].map((sd) => pickClip({ ...NEUTRAL, kind: 'zombie', seed: sd, t: 3 }, () => 8).i));
+    expect(frames.size).toBeGreaterThan(2);
+    const walk = new Set([0, 0.25, 0.5, 0.75].map((sd) => pickClip({ ...NEUTRAL, kind: 'zombie', seed: sd, amp: 0.9, phase: 1 }, () => 8).i));
+    expect(walk.size).toBeGreaterThan(1);
+  });
+  it('secondary motion stays small and bounded', async () => {
+    const { secondaryMotion } = await import('../src/anim/sprites');
+    const { Container, Graphics } = await import('pixi.js');
+    const body = new Container(), sh = new Graphics();
+    for (const kind of ['player', 'zombie'] as const) for (let ph = 0; ph < 6.3; ph += 0.4) {
+      secondaryMotion(body, sh, { ...NEUTRAL, kind, amp: 1.3, phase: ph, flinch: 1, lunge: 0.9, swing: 0.5, seed: 0.7, t: ph }, true, ph > 3);
+      expect(body.y).toBeLessThanOrEqual(0); expect(body.y).toBeGreaterThan(-4);
+      expect(Math.abs(body.rotation)).toBeLessThan(0.25); expect(Math.abs(body.skew.x)).toBeLessThan(0.4);
+      expect(body.scale.y).toBeGreaterThan(0.9); expect(sh.scale.x).toBeGreaterThan(0.85);
+    }
+  });
 });

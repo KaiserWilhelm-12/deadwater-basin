@@ -28,8 +28,8 @@ export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip;
   if (p.lunge >= 0 && len('lunge')) return { clip: 'lunge', i: atFrac(p.lunge, len('lunge')) };
   if (p.flinch > 0.25 && len('hit')) return { clip: 'hit', i: 0 };
   if (p.weapon === 'pistol' && !moving) { const c = p.recoil > 0.3 ? 'fire' : 'aim'; if (len(c)) return { clip: c, i: 0 }; }
-  if (moving && len('walk')) return { clip: 'walk', i: walkFrame(p.phase) % len('walk') };
-  return { clip: 'idle', i: Math.floor(p.t * 3) % Math.max(1, len('idle')) };
+  if (moving && len('walk')) return { clip: 'walk', i: walkFrame(p.phase + (p.seed ?? 0) * Math.PI * 2) % len('walk') };
+  return { clip: 'idle', i: Math.floor((p.t + (p.seed ?? 0) * 5) * 3) % Math.max(1, len('idle')) };
 }
 
 export interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
@@ -66,15 +66,37 @@ const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 
 const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];
 const BASE = 1.15;
 
+const ease = (u: number) => u * u * (3 - 2 * u);
+/** Procedural motion layered over the baked frames, all on the body container (feet are the origin): a step bob, a weight-shift sway, breathing at rest, a stagger for the infected, the wind-up lean of a lunge, a recoil flinch and a stretch on a swing. Costs a handful of multiplies. */
+export function secondaryMotion(body: Container, shadow: Graphics, p: PoseParams, moving: boolean, mirror: boolean) {
+  const sd = p.seed ?? 0, z = p.kind === 'zombie', dir = mirror ? -1 : 1;
+  const step = Math.sin(p.phase + sd * 6.28);
+  const bob = moving ? Math.abs(step) * (z ? 1.4 : 2.2) * Math.min(1.3, p.amp) : 0;
+  let rot = moving ? step * 0.02 * Math.min(1.3, p.amp) : 0, lean = 0, sy = 1 + (moving ? 0 : Math.sin(p.t * 2.2 + sd * 6.28) * 0.012), sx = 1;
+  if (z) { // a ragged, off-balance shamble; more urgent when hunting
+    rot += Math.sin(p.t * 1.3 + sd * 9) * (moving ? 0.035 : 0.02) + (moving ? Math.sin(p.phase * 0.5 + sd * 5) * 0.025 : 0);
+    lean += p.aim > 0.5 ? 0.06 : 0;
+  }
+  if (p.lunge >= 0) { const l = p.lunge; lean += l < 0.7 ? -0.14 * ease(l / 0.7) : -0.14 + 0.36 * ease((l - 0.7) / 0.3); sy *= 1 + 0.03 * Math.sin(Math.PI * l); }
+  if (p.swing >= 0) { const k = Math.sin(Math.PI * p.swing); sx *= 1 + 0.05 * k; lean += 0.1 * k; }
+  if (p.recoil > 0) { lean -= 0.05 * p.recoil; sy *= 1 - 0.02 * p.recoil; }
+  if (p.flinch > 0) { lean -= 0.16 * p.flinch; rot -= 0.05 * p.flinch; sy *= 1 - 0.05 * p.flinch; }
+  body.y = -bob; body.rotation = rot * dir; body.skew.x = lean * dir; body.scale.set(sx, sy);
+  shadow.scale.set(1 - bob * 0.025, 1 - bob * 0.025);
+}
+
 export class SpriteFigure implements Figure {
   readonly container = new Container();
   private sprite: Sprite;
   private held: Sprite;
+  /** Sprite and held weapon live in one body container so bob, sway and lean move them together; the shadow stays on the ground. */
+  private body = new Container();
+  private shadow: Graphics;
   private oct = -1; private mv = false;
   constructor(private atlas: Atlas, private look: Look, private id: string) {
-    const shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
+    this.shadow = new Graphics().ellipse(0, 0, 13, 6).fill({ color: 0x000000, alpha: 0.35 });
     this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
-    this.sprite.scale.set(BASE); this.held = new Sprite(); this.held.visible = false; this.container.addChild(shadow, this.sprite, this.held);
+    this.sprite.scale.set(BASE); this.held = new Sprite(); this.held.visible = false; this.body.addChild(this.sprite, this.held); this.container.addChild(this.shadow, this.body);
     this.sprite.tint = DECAY_TINT[look.decay];
   }
   update(p: PoseParams, fx: number, fy: number) {
@@ -97,6 +119,7 @@ export class SpriteFigure implements Figure {
     const hand = layer && (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? layer.sheet.textures[`${w}_${name}`] : undefined; // swing/aim/fire frames already include the weapon
     this.held.visible = !!hand;
     if (hand) { this.held.texture = hand; this.held.anchor.copyFrom(this.sprite.anchor); this.held.scale.copyFrom(this.sprite.scale); }
+    secondaryMotion(this.body, this.shadow, p, this.mv, mirror);
   }
   destroy() { this.container.destroy({ children: true }); }
 }
