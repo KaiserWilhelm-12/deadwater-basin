@@ -11,6 +11,7 @@ import type { Figure } from './anim/sprites';
 import { BASE_POINTS, PROFESSIONS, SKILL_NAMES, TRAITS, remainingPoints, traitConflict } from './sim/skills';
 import { ITEM_NAMES, ItemId } from './sim/items';
 import { thumb } from './thumbs';
+import './ui/theme.css';
 import './creator.css';
 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0');
@@ -24,15 +25,15 @@ const KEEP_GLOBALS = { removeView: true };
 const PW = 90, PH = 120, SPRITE_BASE = 1.15;
 
 function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return <div className="cr-group"><div className="cr-label">{title}{hint && <i>{hint}</i>}</div>{children}</div>;
+  return <div className="dw-group"><div className="dw-label">{title}{hint && <i>{hint}</i>}</div>{children}</div>;
 }
 function Swatches({ name, colors, value, onPick }: { name: string; colors: number[]; value: number; onPick: (c: number) => void }) {
-  return <div className="cr-swatches" role="group" aria-label={name}>
-    {colors.map((c, i) => <button key={c} className="cr-sw" aria-label={`${name} ${i + 1}`} aria-pressed={c === value} style={{ background: hex(c) }} onClick={() => onPick(c)} />)}
+  return <div className="dw-swatches" role="group" aria-label={name}>
+    {colors.map((c, i) => <button key={c} className="dw-sw" aria-label={`${name} ${i + 1}`} aria-pressed={c === value} style={{ background: hex(c) }} onClick={() => onPick(c)} />)}
   </div>;
 }
 function Seg({ name, options, value, onPick }: { name: string; options: [string, string][]; value: string; onPick: (v: string) => void }) {
-  return <div className="cr-seg" role="group" aria-label={name}>{options.map(([v, l]) => <button key={v} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
+  return <div className="dw-seg" role="group" aria-label={name}>{options.map(([v, l]) => <button key={v} aria-pressed={v === value} onClick={() => onPick(v)}>{l}</button>)}</div>;
 }
 interface Wearer { body: string; skin: number; frame?: string }
 /** An item's own sprite layer in its current colour, worn on the bare body so small things (glasses, beards) read. */
@@ -126,32 +127,32 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
   const begin = () => ctl().create({ name: fullName(app), profession: occ, traits, app });
 
   const traitCard = (t: (typeof TRAITS)[number]) => { const on = traits.includes(t.id), w = why(t.id); return (
-    <button key={t.id} className="cr-card" aria-pressed={on} disabled={!!w && !on} title={w || t.blurb} onClick={() => toggle(t.id, t.cost)}>
-      <span className={t.cost > 0 ? 'cost' : 'cost gain'}>{t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`}</span>{t.name}<small>{w || t.blurb}</small>
+    <button key={t.id} className="dw-card" aria-pressed={on} disabled={!!w && !on} title={w || t.blurb} onClick={() => toggle(t.id, t.cost)}>
+      <span className="txt"><span className={t.cost > 0 ? 'dw-cost' : 'dw-cost gain'}>{t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`}</span>{t.name}<small>{w || t.blurb}</small></span>
     </button>); };
 
   const pane = showPresets ? (
     <div className="cr-pane" key="presets">
       <Group title="Save current">
-        <div className="cr-preset"><input className="cr-input" aria-label="Preset name" placeholder={fullName(app)} value={pname} onKeyDown={stop} onChange={(e) => setPname(e.target.value)} /><button className="cr-btn" onClick={savePreset}>Save</button></div>
+        <div className="cr-preset"><input className="dw-input" aria-label="Preset name" placeholder={fullName(app)} value={pname} onKeyDown={stop} onChange={(e) => setPname(e.target.value)} /><button className="dw-btn" onClick={savePreset}>Save</button></div>
       </Group>
       <Group title="Saved" hint={Object.keys(presets).length ? undefined : 'none yet'}>
         {Object.keys(presets).map((n) => <div key={n} className="cr-preset">
-          <button className="cr-btn" onClick={() => { const p = parsePreset(presets[n]); if (p) applyPreset(p); }}>{n}</button>
-          <button className="cr-btn ghost" aria-label={`Delete ${n}`} onClick={() => { const { [n]: _x, ...rest } = presets; store.setItem(PRESET_KEY, JSON.stringify(rest)); setPresets(rest); }}>Delete</button></div>)}
+          <button className="dw-btn" onClick={() => { const p = parsePreset(presets[n]); if (p) applyPreset(p); }}>{n}</button>
+          <button className="dw-btn ghost" aria-label={`Delete ${n}`} onClick={() => { const { [n]: _x, ...rest } = presets; store.setItem(PRESET_KEY, JSON.stringify(rest)); setPresets(rest); }}>Delete</button></div>)}
       </Group>
       <Group title="Share" hint="paste a preset here">
-        <textarea className="cr-input" aria-label="Preset JSON" value={json} onKeyDown={stop} onChange={(e) => setJson(e.target.value)} />
-        <div className="cr-preset" style={{ marginTop: 6 }}><button className="cr-btn ghost" onClick={() => setJson(serializePreset(current))}>Export current</button><button className="cr-btn" onClick={() => { const p = parsePreset(json); if (p) applyPreset(p); else setJson('Not a valid preset'); }}>Import</button></div>
+        <textarea className="dw-input" aria-label="Preset JSON" value={json} onKeyDown={stop} onChange={(e) => setJson(e.target.value)} />
+        <div className="cr-preset" style={{ marginTop: 6 }}><button className="dw-btn ghost" onClick={() => setJson(serializePreset(current))}>Export current</button><button className="dw-btn" onClick={() => { const p = parsePreset(json); if (p) applyPreset(p); else setJson('Not a valid preset'); }}>Import</button></div>
       </Group>
     </div>
   ) : stage === 2 ? (
     <div className="cr-pane" key="s2">
       <Group title="Occupation" hint="a head start, never a lock-out">
-        <div className="cr-occs">{PROFESSIONS.map((p) => <button key={p.id} className="cr-card" aria-pressed={occ === p.id} onClick={() => setOcc(p.id)}>{p.name}<small>{p.blurb}</small></button>)}</div>
+        <div className="cr-occs">{PROFESSIONS.map((p) => <button key={p.id} className="dw-card" aria-pressed={occ === p.id} onClick={() => setOcc(p.id)}><span className="txt">{p.name}<small>{p.blurb}</small></span></button>)}</div>
         <div className="cr-kit">
-          {Object.entries(pr.skills).map(([k, v]) => <span key={k} className="cr-tag">{SKILL_NAMES[k as keyof typeof SKILL_NAMES]} <b>{v}</b></span>)}
-          {Object.entries(pr.items).map(([k, v]) => <span key={k} className="cr-tag">{ITEM_NAMES[k as ItemId]} <b>x{v}</b></span>)}
+          {Object.entries(pr.skills).map(([k, v]) => <span key={k} className="dw-tag">{SKILL_NAMES[k as keyof typeof SKILL_NAMES]} <b>{v}</b></span>)}
+          {Object.entries(pr.items).map(([k, v]) => <span key={k} className="dw-tag">{ITEM_NAMES[k as ItemId]} <b>x{v}</b></span>)}
         </div>
       </Group>
       <div className="cr-points"><b className={left < 0 ? 'neg' : ''}>{left}</b><span>of {BASE_POINTS} trait points left · flaws give points back</span></div>
@@ -162,9 +163,9 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
     </div>
   ) : tab === 'id' ? (
     <div className="cr-pane" key="id">
-      <div className="cr-grid2 cr-group">
-        <label><div className="cr-label">First name</div><input className="cr-input" value={app.first} maxLength={14} onKeyDown={stop} onChange={(e) => setApp({ ...app, first: e.target.value })} /></label>
-        <label><div className="cr-label">Last name</div><input className="cr-input" value={app.last} maxLength={14} onKeyDown={stop} onChange={(e) => setApp({ ...app, last: e.target.value })} /></label>
+      <div className="cr-grid2 dw-group">
+        <label><div className="dw-label">First name</div><input className="dw-input" value={app.first} maxLength={14} onKeyDown={stop} onChange={(e) => setApp({ ...app, first: e.target.value })} /></label>
+        <label><div className="dw-label">Last name</div><input className="dw-input" value={app.last} maxLength={14} onKeyDown={stop} onChange={(e) => setApp({ ...app, last: e.target.value })} /></label>
       </div>
       <div className="cr-grid2">
         <Group title="Sex"><Seg name="Sex" options={[['m', 'Male'], ['f', 'Female']]} value={app.sex} onPick={(v) => set({ sex: v as 'm' | 'f' })} /></Group>
@@ -200,9 +201,9 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
   );
 
   return (
-    <div className="cr">
+    <div className="cr dw">
       <div className="cr-frame">
-        <header className="cr-head">
+        <header className="cr-head dw-panel">
           <span className="cr-brand">Deadwater Basin</span>
           <span className="cr-title">New survivor</span>
           <nav className="cr-steps" aria-label="Progress">
@@ -214,34 +215,34 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
 
         <main className="cr-main">
           <section className="cr-left" aria-label="Preview">
-            <div className="cr-box">
+            <div className="dw-panel">
               <div className="cr-plate"><div className="cr-name">{fullName(app) || 'Unnamed'}</div><div className="cr-sub">{pr.name} · {label(CATALOG.builds[app.build].id)}</div></div>
               <Preview app={app} facing={face} />
               <div className="cr-tools">
-                <button className="cr-btn cr-icon" aria-label="Turn left" title="Turn left" onClick={() => setFace((f) => f - Math.PI / 4)}>↺</button>
-                <button className="cr-btn" onClick={randomize}>Randomize</button>
-                <button className="cr-btn ghost" aria-pressed={showPresets} onClick={() => setShowPresets((v) => !v)}>Presets</button>
-                <button className="cr-btn cr-icon" aria-label="Turn right" title="Turn right" onClick={() => setFace((f) => f + Math.PI / 4)}>↻</button>
+                <button className="dw-btn cr-turn" aria-label="Turn left" title="Turn left" onClick={() => setFace((f) => f - Math.PI / 4)}>↺</button>
+                <button className="dw-btn" onClick={randomize}>Randomize</button>
+                <button className="dw-btn ghost" aria-pressed={showPresets} onClick={() => setShowPresets((v) => !v)}>Presets</button>
+                <button className="dw-btn cr-turn" aria-label="Turn right" title="Turn right" onClick={() => setFace((f) => f + Math.PI / 4)}>↻</button>
               </div>
             </div>
           </section>
 
-          <section className="cr-box cr-right" aria-label="Customise">
-            {stage === 1 && <div className="cr-tabs" role="tablist">
+          <section className="dw-panel cr-right" aria-label="Customise">
+            {stage === 1 && <div className="dw-tabs" role="tablist">
               {TABS.map(([k, l]) => { const on = tab === k && !showPresets, done = !on && seen.includes(k); return (
-                <button key={k} role="tab" aria-selected={on} className={`cr-tab ${on ? 'on' : done ? 'done' : ''}`} onClick={() => openTab(k)}><span className="dot" />{l}</button>); })}
+                <button key={k} role="tab" aria-selected={on} className={`dw-tab ${on ? 'on' : done ? 'done' : ''}`} onClick={() => openTab(k)}><span className="dot" />{l}</button>); })}
             </div>}
-            {stage === 2 && <div className="cr-tabs"><span className="cr-tab on" style={{ cursor: 'default' }}><span className="dot" />{showPresets ? 'Presets' : 'Occupation & traits'}</span></div>}
+            {stage === 2 && <div className="dw-tabs"><span className="dw-tab on" style={{ cursor: 'default' }}><span className="dot" />{showPresets ? 'Presets' : 'Occupation & traits'}</span></div>}
             <div className="cr-body">{pane}</div>
           </section>
         </main>
 
         <footer className="cr-foot">
-          {stage === 2 ? <button className="cr-btn" onClick={() => setStage(1)}>◂ Back</button> : <span style={{ minWidth: 92 }} />}
+          {stage === 2 ? <button className="dw-btn" onClick={() => setStage(1)}>◂ Back</button> : <span style={{ minWidth: 92 }} />}
           <span className="hint">Step {stage} of 2 · {stage === 1 ? 'Appearance' : 'Background'}</span>
           {stage === 1
-            ? <button className="cr-btn primary" onClick={() => { setStage(2); setShowPresets(false); }}>Next ▸</button>
-            : <button className="cr-btn primary" disabled={left < 0} onClick={begin}>Begin</button>}
+            ? <button className="dw-btn primary" onClick={() => { setStage(2); setShowPresets(false); }}>Next ▸</button>
+            : <button className="dw-btn primary" disabled={left < 0} onClick={begin}>Begin</button>}
         </footer>
       </div>
     </div>
