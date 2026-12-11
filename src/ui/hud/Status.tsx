@@ -8,7 +8,7 @@ function Stat({ id, label, v, color, warn = 25 }: { id: string; label: string; v
   return (
     <div className={low ? 'hud-stat low' : 'hud-stat'} data-tip={label} role="meter" aria-label={label} aria-valuenow={Math.round(p)} aria-valuemin={0} aria-valuemax={100}>
       <Icon id={`hud/${id}`} size={16} />
-      <div className="dw-bar"><i style={{ width: `${p}%`, background: low ? 'var(--dw-red)' : color }} /></div>
+      <div className="dw-bar"><i style={{ transform: `scaleX(${p / 100})`, background: low ? 'var(--dw-red)' : color }} /></div>
       <span className="v">{Math.round(p)}</span>
     </div>
   );
