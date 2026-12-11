@@ -161,10 +161,26 @@ function placeProps(size: number, tiles: Uint8Array, buildings: Building[]): Pro
 /** Nearest walkable spot to (x, y), searched in growing rings; the point itself if it is already free. */
 export function nearestFree(m: GameMap, x: number, y: number): { x: number; y: number } {
   if (!isBlocked(m, x, y)) return { x, y };
-  for (let r = 1; r < Math.min(m.size, 200); r++)
+  let first: { x: number; y: number; r: number } | null = null;
+  for (let r = 1; r < Math.min(m.size, 200); r++) {
+    if (first && r > first.r + 4) break;
     for (let a = 0; a < 16; a++) {
-      const nx = Math.floor(x) + 0.5 + Math.cos((a / 16) * Math.PI * 2) * r, ny = Math.floor(y) + 0.5 + Math.sin((a / 16) * Math.PI * 2) * r;
-      if (!isBlocked(m, nx, ny)) return { x: nx, y: ny };
+      // a tile centre: an off-centre point can leave a 0.3-tile body overlapping the next wall, and then no step is allowed
+      const nx = Math.floor(Math.floor(x) + 0.5 + Math.cos((a / 16) * Math.PI * 2) * r) + 0.5, ny = Math.floor(Math.floor(y) + 0.5 + Math.sin((a / 16) * Math.PI * 2) * r) + 0.5;
+      if (isBlocked(m, nx, ny)) continue;
+      if (roomy(m, nx, ny)) return { x: nx, y: ny };
+      first ??= { x: nx, y: ny, r };
     }
-  return { x, y };
+  }
+  return first ? { x: first.x, y: first.y } : { x, y };
+}
+/** Can a walker at (x, y) reach at least `need` free tiles? A free tile boxed in by furniture is a trap. */
+function roomy(m: GameMap, x: number, y: number, need = 16): boolean {
+  const q = [[Math.floor(x), Math.floor(y)]], seen = new Set([q[0][0] * 1e5 + q[0][1]]);
+  for (let i = 0; i < q.length && q.length < need; i++)
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const tx = q[i][0] + dx, ty = q[i][1] + dy, k = tx * 1e5 + ty;
+      if (!seen.has(k) && !isBlocked(m, tx, ty)) { seen.add(k); q.push([tx, ty]); }
+    }
+  return q.length >= need;
 }
