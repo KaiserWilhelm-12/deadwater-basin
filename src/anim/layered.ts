@@ -61,7 +61,7 @@ export function infectedStack(look: Look, sex: Sex): LayerRef[] {
   return [L('body_infected', 0xffffff), L('pants_torn', mute(look.pants)), L('top_torn', mute(look.shirt)), L('hair_matted', mute(look.hair ?? 0x3a322a))];
 }
 export const INFECTED_LAYER_IDS = (['m', 'f'] as const).flatMap((s) => ['body_infected', 'pants_torn', 'top_torn', 'hair_matted'].map((k) => `L_${s}_${k}`));
-/** A layered infected, or null (crawlers and missing atlases keep the older sprite figures). */
+/** A layered infected, or null: crawlers use their own sheet; if the layer atlases failed to load, makeFigure falls back to the procedural puppet. */
 export function makeInfectedFigure(look: Look, id: number): Figure | null {
   if (isCrawler(id)) return null;
   const refs = infectedStack(look, infectedSex(id));

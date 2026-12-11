@@ -51,8 +51,8 @@ export const getAtlas = (id: string): Atlas | undefined => atlases.get(id);
 export const atlasId = (look: Look) => look.name.split(' ')[0].toLowerCase();
 /** Atlases a survivor needs: the body and its weapon-in-hand layer (bat/pistol frames for idle, walk and hit). */
 export const survivorAtlases = (look: Look) => [atlasId(look), `${atlasId(look)}_w`];
-/** The infected archetypes, loaded up front; survivors load on demand. */
-export const INFECTED_ATLASES = ['cars', 'fisherman', 'logger', 'cannery', 'clinic', 'dock', 'townsperson', 'crawler', 'mechanic', 'teacher', 'jogger'];
+/** Loaded up front: cars and the crawler. Walking infected use the layered atlases (INFECTED_LAYER_IDS); the old archetype sheets (fisherman, logger ...) are no longer loaded, which saves ~28 MiB of decoded image memory (a lot on an iPad). Survivors load on demand. */
+export const INFECTED_ATLASES = ['cars', 'crawler'];
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 }; // lying bodies are rendered higher in the cell
 const DECAY_TINT = [0xffffff, 0xefefe6, 0xc4cdbb];
