@@ -8,7 +8,7 @@ import { GameState } from './sim/state';
 import type { Interp } from './interp';
 import type { Building } from './sim/map';
 
-type Roof = { b: Building; g: Graphics };
+type Roof = { b: Building; g: Graphics; behind?: boolean };
 
 /** Procedural (Graphics) drawings of the things the player builds and drives: barricaded doors, generators, cars. No atlases, so no extra texture memory. */
 export class BaseLayer {
@@ -35,7 +35,7 @@ export class BaseLayer {
   }
 
   update(s: GameState, roofs: Roof[], ip: Interp) {
-    const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
+    const hidden = (x: number, y: number) => roofs.some((r) => (r.g.alpha > 0.4 || r.behind) && insideBuilding(r.b, x, y));
     for (const [b, g] of this.sync(this.bars, s.barricades, drawBarricade)) {
       const sp = worldToScreen(b.x, b.y); g.position.set(sp.x, sp.y); g.zIndex = b.x + b.y + 0.4;
       g.getChildAt(0).visible = !b.door && !b.wall; g.getChildAt(1).visible = !!b.door; g.getChildAt(2).visible = !!b.wall;

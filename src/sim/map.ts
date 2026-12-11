@@ -25,6 +25,8 @@ export interface ChunkSource {
   /** Props and buildings (by north-west corner) inside one 16-tile render chunk. */
   propsIn(rx: number, ry: number): Prop[];
   ownBuildingsIn(rx: number, ry: number): Building[];
+  /** The region's generated downtown, if any: its towers need occlusion and a wider streaming margin. */
+  readonly dt?: { near(x: number, y: number, m: number): boolean } | null;
 }
 export interface GameMap {
   size: number; tiles: Uint8Array; buildings: Building[]; props: Prop[];

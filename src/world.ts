@@ -2,16 +2,34 @@ import { Container, Graphics, Rectangle, Texture } from 'pixi.js';
 import { hash2, PAL, shade } from './palette';
 import { TILE_H, TILE_W, worldToScreen } from './sim/iso';
 import { Building, buildingAtTile, GameMap, Prop, Tile, tileAt } from './sim/map';
+import { STYLE } from './sim/downtown';
 import { buildProps } from './props';
 import { drawRoof, wallColor } from './roofs';
+import { facadeTex, faceMatrix, STOREY, storeysH, STYLE_WIN } from './facades';
 
 export const WALL_H = 72;
 /** Tall (two-storey looking) houses: roughly two in five. The upper floor is exterior only; the sim has one level. */
 export const wallHOf = (b?: Building | null) => (b && b.kind === 'house' && (b.id ?? b.x * 31 + b.y) % 5 < 2 ? 132 : WALL_H);
+/** Screen height of a building's top: tall houses and downtown storeys included. */
+export const heightOf = (b: Building) => storeysH(b, wallHOf(b));
+/**
+ * Does a building of two or more storeys stand between the camera and a figure at (px, py)? A face covers the figure when the
+ * ground point (px + t, py + t), t in (0, H / 32], lies in its footprint; three rays cover the figure's width.
+ */
+export function occludes(b: Building, px: number, py: number): boolean {
+  if (!b.floors || b.floors < 2) return false;
+  const T = heightOf(b) / 32;
+  for (const d of [-0.2, 0, 0.2]) {
+    const x = px + d, y = py - d;
+    if (Math.max(0, b.x - x, b.y - y) < Math.min(T, b.x + b.w - x, b.y + b.h - y)) return true;
+  }
+  return false;
+}
 export const CHUNK = 16;
 export interface Window { x: number; y: number; lit: boolean }
 export type GroundTex = Partial<Record<'asphalt' | 'moss' | 'gravel' | 'water', Texture>>;
-export type Roof = { b: Building; g: Graphics };
+/** behind: the player stands behind this building, so it is see-through (entities inside stay hidden). */
+export type Roof = { b: Building; g: Graphics; behind?: boolean };
 
 const diamond = (g: Graphics, x: number, y: number) =>
   g.poly([x, y, x + TILE_W / 2, y + TILE_H / 2, x, y + TILE_H, x - TILE_W / 2, y + TILE_H / 2]);
@@ -51,6 +69,42 @@ function wallDecor(w: Graphics, face: 'L' | 'R', x: number, y: number, k: number
   }
 }
 
+/** A world-aligned rectangle on the ground (tile units). */
+const quad = (g: Graphics, x0: number, y0: number, x1: number, y1: number) => {
+  const a = worldToScreen(x0, y0), b = worldToScreen(x1, y0), c = worldToScreen(x1, y1), d = worldToScreen(x0, y1);
+  return g.poly([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]);
+};
+/** Downtown paving by biome: sidewalk concrete, plaza pavers, parking-lot asphalt, building-site dirt. */
+const PAVE = [0x77756e, 0x7d7466, 0x3a3e40, 0x625a4c];
+function paveCol(bio: number, tx: number, ty: number, j: number): number {
+  if (bio === 1) return shade(PAVE[1], (((tx >> 1) + (ty >> 1)) & 1 ? 1.07 : 0.94) * (0.97 + (j - 0.92) * 0.4));
+  if (bio === 0) return shade(PAVE[0], j * ((tx + ty) & 1 ? 1.03 : 0.97));
+  return shade(PAVE[bio] ?? PAVE[0], j);
+}
+/** Downtown kinds with a shop window and an awning on the street. */
+const SHOPFRONT = new Set(['shop', 'diner', 'drugstore', 'convenience']);
+const AWNING = [0x7a3a34, 0x3e5a4a, 0x384a62, 0x8a7448, 0x5a4a5a];
+
+/** The upper storeys over one south- or east-edge tile of a building: a textured band from the ground-floor top to the roof, a slab line, a cornice and a few lit windows. */
+function facadeBand(w: Graphics, b: Building, tx: number, ty: number, x: number, y: number, windows: Window[]) {
+  const H = heightOf(b), st = b.style ?? STYLE.grid, base = wallColor(b), win = STYLE_WIN[st], f = b.floors ?? 1;
+  for (const face of ['L', 'R'] as const) {
+    if (face === 'L' ? ty !== b.y + b.h - 1 : tx !== b.x + b.w - 1) continue;
+    const sh = face === 'L' ? 1 : 0.72, band = (h0: number, h1: number) => facePoly(face, x, y, 0, 1, h0 / H, h1 / H, H);
+    w.poly(band(WALL_H, H)).fill({ texture: facadeTex(st), matrix: faceMatrix(b, face, WALL_H), textureSpace: 'global', color: shade(base, sh) });
+    w.poly(band(WALL_H - 2, WALL_H + 3)).fill(shade(base, sh * 0.78)); // slab over the ground floor
+    if (st !== STYLE.skeleton) w.poly(band(H - 5, H)).fill(shade(base, sh * 1.15)); // cornice
+    if (!win) continue;
+    for (let k = 1; k < f; k++) { // a few windows lit, the odd one bright enough to glow at night
+      const hv = hash2(tx * 31 + k * 7, ty * 17 + (face === 'L' ? 3 : 11));
+      if (hv > 0.08) continue;
+      const top = WALL_H + k * STOREY, u0 = face === 'L' ? win[0] / 32 : 1 - win[1] / 32, u1 = face === 'L' ? win[1] / 32 : 1 - win[0] / 32;
+      w.poly(facePoly(face, x, y, u0, u1, (top - win[3]) / H, (top - win[2]) / H, H)).fill(PAL.windowLit);
+      if (hv < 0.015) { const [gx, gy] = facePt(face, x, y, (u0 + u1) / 2, (top - (win[2] + win[3]) / 2) / H, H); windows.push({ x: gx, y: gy, lit: true }); }
+    }
+  }
+}
+
 const GRASS_BIOME = [PAL.grass, 0x5d5c3f, 0x2f4232, 0x585b5c]; // grass, dry prairie, forest floor, rock and scree
 const GRASS_ALT = [PAL.grassAlt, 0x666448, 0x364b38, 0x62666a];
 
@@ -86,6 +140,12 @@ export class ChunkWorld {
 
   get loaded() { return this.chunks.size; }
 
+  /** Is ground point (x, y) behind a downtown building? Its lamp light would otherwise paint the building's face, since the light layer is not occluded. */
+  private hidden(x: number, y: number) {
+    const src = this.map.src;
+    return !!src?.dt?.near(x, y, 40) && src.buildingsNear(x + 16, y + 16, 17).some((b) => occludes(b, x, y));
+  }
+
   /** Hide static objects outside the view rect (world-container space). Off-screen objects otherwise cost a scene walk and vertex packing every frame. */
   cull(x0: number, y0: number, x1: number, y1: number) {
     for (const [g, b] of this.boxes) g.renderable = b.x < x1 && b.x + b.width > x0 && b.y < y1 && b.y + b.height > y0;
@@ -98,9 +158,9 @@ export class ChunkWorld {
   }
 
   /** Keep the chunks around tile (x, y) within `a` tiles loaded. `budget` chunks may be built this call (Infinity on first load). */
-  update(x: number, y: number, a: number, budget = 1) {
-    const x0 = Math.max(0, Math.floor((x - a) / CHUNK)), x1 = Math.min(this.cpr - 1, Math.floor((x + a) / CHUNK));
-    const y0 = Math.max(0, Math.floor((y - a) / CHUNK)), y1 = Math.min(this.cpr - 1, Math.floor((y + a) / CHUNK));
+  update(x: number, y: number, a: number, budget = 1, ahead = 0) { // ahead: extra tiles toward +x+y, where towers below the screen rise into view
+    const x0 = Math.max(0, Math.floor((x - a) / CHUNK)), x1 = Math.min(this.cpr - 1, Math.floor((x + a + ahead) / CHUNK));
+    const y0 = Math.max(0, Math.floor((y - a) / CHUNK)), y1 = Math.min(this.cpr - 1, Math.floor((y + a + ahead) / CHUNK));
     for (const [k, c] of this.chunks) if (c.cx < x0 - 1 || c.cx > x1 + 1 || c.cy < y0 - 1 || c.cy > y1 + 1) this.drop(k, c);
     const want: [number, number, number][] = [];
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) if (!this.chunks.has(cy * this.cpr + cx)) want.push([cx, cy, Math.hypot((cx + 0.5) * CHUNK - x, (cy + 0.5) * CHUNK - y)]);
@@ -136,11 +196,16 @@ export class ChunkWorld {
     const map = this.map, tex = this.tex, { size } = map, key = cy * this.cpr + cx;
     const at = (x: number, y: number) => tileAt(map, x, y);
     const ground = new Graphics(), walls = new Map<number, Graphics>(), windows: Window[] = [], nearWalls = new Map<string, { g: Graphics; b: Building }>();
+    const nearG = (b: Building, d: number) => { // south and east walls of one building on one diagonal: they ghost out with its roof
+      const nk = `${b.id ?? b.x * 31 + b.y}:${d}`; let e = nearWalls.get(nk);
+      if (!e) { e = { g: new Graphics(), b }; e.g.zIndex = d + 1; nearWalls.set(nk, e); }
+      return e.g;
+    };
     const tx0 = cx * CHUNK, ty0 = cy * CHUNK, tx1 = Math.min(size, tx0 + CHUNK), ty1 = Math.min(size, ty0 + CHUNK);
     for (let ty = ty0; ty < ty1; ty++)
       for (let tx = tx0; tx < tx1; tx++) {
         const t = at(tx, ty), s = worldToScreen(tx, ty), j = 0.92 + hash2(tx, ty) * 0.16;
-        const isRoad = t === Tile.Road;
+        const isRoad = t === Tile.Road, isPave = t === Tile.Pave;
         const nearRoad = at(tx + 1, ty) === Tile.Road || at(tx - 1, ty) === Tile.Road || at(tx, ty + 1) === Tile.Road || at(tx, ty - 1) === Tile.Road;
         const bio = map.src ? map.src.biomeAt(tx, ty) : map.biome ? map.biome[ty * size + tx] : 0;
         let col: number;
@@ -151,23 +216,38 @@ export class ChunkWorld {
           if (fb && fb.kind === 'house' && tx - fb.x > Math.round(fb.w * 0.55)) col = ((tx + ty) & 1) ? 0xd6dadb : [0x5f8fa6, 0x6a8a7a][fk % 2]; // bath and bedroom side: checker tile
           else if (fb && fb.kind === 'house' && ty - fb.y < 4) col = ((tx + ty) & 1) ? 0xcfcfc4 : 0x4c5a60; // kitchen band
           else if (fb && fb.kind === 'house') col = shade([0x6b4a34, 0x7a5a3c, 0x5c4a3c, 0x6f5a46][fk % 4], j * (((tx + ty) & 1) ? 1.06 : 0.97));
+          else if (fb && (fb.kind === 'construction' || fb.kind === 'parking')) col = shade(fb.kind === 'parking' ? 0x55575a : 0x6a655a, j); // bare slab
           else if (fb) col = shade([0x8a8c84, 0x7b8085, 0x75786f][fk % 3], ((tx + ty) & 1) ? 1.1 : 0.92);
           else col = shade(PAL.floor, j);
         }
+        else if (isPave) col = paveCol(bio, tx, ty, j);
         else if (nearRoad && bio !== 2) col = shade(PAL.verge, j);
         else col = shade(hash2(tx + 7, ty) > 0.5 ? GRASS_BIOME[bio] : GRASS_ALT[bio], j);
         diamond(ground, s.x, s.y).fill(col);
-        const grain = isRoad ? tex.asphalt : t === Tile.Water ? tex.water : t === Tile.Floor ? undefined : nearRoad ? tex.gravel : tex.moss;
+        const grain = isRoad ? tex.asphalt : t === Tile.Water ? tex.water : t === Tile.Floor ? undefined : isPave ? (bio === 2 ? tex.asphalt : bio === 3 ? tex.gravel : undefined) : nearRoad ? tex.gravel : tex.moss;
         if (grain && t !== Tile.Wall) diamond(ground, s.x, s.y).fill({ texture: grain, textureSpace: 'global', alpha: 0.38 });
-        if (isRoad) { // centre-line dashes
-          let dx = 0, dy = 0;
-          if (map.src || map.dash) { const d = map.src ? map.src.dashAt(tx, ty) : map.dash![ty * size + tx]; if (d === 1) dx = 1; else if (d === 2) dy = 1; }
+        if (isRoad) { // centre-line dashes and zebra crossings
+          let dx = 0, dy = 0, d = 0;
+          if (map.src || map.dash) { d = map.src ? map.src.dashAt(tx, ty) : map.dash![ty * size + tx]; if (d === 1) dx = 1; else if (d === 2) dy = 1; }
           else if ((tx % 16 === 8) !== (ty % 16 === 8) && (tx % 16 === 8 ? ty : tx) % 2 === 0) { dx = tx % 16 === 8 ? 0 : 1; dy = tx % 16 === 8 ? 1 : 0; }
           if (dx || dy) {
             const a = worldToScreen(tx + 0.5 - dx * 0.3 - dy * 0.03, ty + 0.5 - dy * 0.3 - dx * 0.03), b = worldToScreen(tx + 0.5 + dx * 0.3 + dy * 0.03, ty + 0.5 + dy * 0.3 + dx * 0.03);
             const c2 = worldToScreen(tx + 0.5 + dx * 0.3 - dy * 0.03, ty + 0.5 + dy * 0.3 - dx * 0.03), d2 = worldToScreen(tx + 0.5 - dx * 0.3 + dy * 0.03, ty + 0.5 - dy * 0.3 + dx * 0.03);
             ground.poly([a.x, a.y, c2.x, c2.y, b.x, b.y, d2.x, d2.y]).fill({ color: PAL.roadLine, alpha: 0.55 });
           }
+          else if (d === 3 && !(ty & 1)) quad(ground, tx, ty + 0.2, tx + 1, ty + 0.8).fill({ color: PAL.roadLine, alpha: 0.5 }); // bars run with the traffic
+          else if (d === 4 && !(tx & 1)) quad(ground, tx + 0.2, ty, tx + 0.8, ty + 1).fill({ color: PAL.roadLine, alpha: 0.5 });
+        }
+        if (isPave) {
+          if (bio === 2 && map.src?.dashAt(tx, ty) === 2) quad(ground, tx, ty, tx + 0.08, ty + 1).fill({ color: PAL.roadLine, alpha: 0.5 }); // parking stall line
+          const curb = (x0: number, y0: number, x1: number, y1: number) => { const a = worldToScreen(x0, y0), b = worldToScreen(x1, y1); ground.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ color: 0x9a988e, width: 2, alpha: 0.75 }); };
+          if (at(tx, ty + 1) === Tile.Road) curb(tx, ty + 1, tx + 1, ty + 1);
+          if (at(tx + 1, ty) === Tile.Road) curb(tx + 1, ty, tx + 1, ty + 1);
+          if (at(tx, ty - 1) === Tile.Road) curb(tx, ty, tx + 1, ty);
+          if (at(tx - 1, ty) === Tile.Road) curb(tx, ty, tx, ty + 1);
+          const n = at(tx, ty - 1), wv = at(tx - 1, ty); // contact shadow at the foot of a south or east wall
+          if (n === Tile.Wall || n === Tile.Window) quad(ground, tx, ty, tx + 1, ty + 0.35).fill({ color: 0x000000, alpha: 0.16 });
+          if (wv === Tile.Wall || wv === Tile.Window) quad(ground, tx, ty, tx + 0.35, ty + 1).fill({ color: 0x000000, alpha: 0.12 });
         }
         if (t === Tile.Floor) {
           const a = worldToScreen(tx, ty + 0.5), b = worldToScreen(tx + 1, ty + 0.5);
@@ -178,11 +258,12 @@ export class ChunkWorld {
           const b = buildingAtTile(map, tx, ty) ?? null, bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
           const isNear = !!b && ty > b.y && tx > b.x; // every wall but the north and west edges ghosts out when you are inside (they hide the room from the camera)
           let w: Graphics | undefined;
-          if (isNear) { const nk = `${bi}:${d}`; let e = nearWalls.get(nk); if (!e) { e = { g: new Graphics(), b: b! }; e.g.zIndex = d + 1; nearWalls.set(nk, e); } w = e.g; }
+          if (isNear) w = nearG(b!, d);
           else { w = walls.get(d); if (!w) { w = new Graphics(); w.zIndex = d + 1; walls.set(d, w); } }
           const H = wallHOf(b), x = s.x, y = s.y - H, k = WALL_H / H;
           const cedar = b ? wallColor(b) : PAL.basalt;
           const door = !!b && (b.door ? tx === b.door.x && ty === b.door.y : tx === b.x + 2 && ty === b.y + 4);
+          const shop = !!b && b.floors !== undefined && SHOPFRONT.has(b.kind ?? '') && ty === b.y + b.h - 1;
           const FACES = [['L', 0, 1], ['R', 1, 0]] as const;
           const inner = (ex: number, ey: number) => { if (!b) return false; const nx = tx + ex, ny = ty + ey, nt = tileAt(map, nx, ny); return buildingAtTile(map, nx, ny) === b && nt !== Tile.Wall && nt !== Tile.Window; };
           for (const [face, ex, ey] of FACES) {
@@ -212,7 +293,8 @@ export class ChunkWorld {
               if (door && !inn) continue;
               if (!isWin && (inn || hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62)) continue; // real windows always show a pane; the rest is sparse decoration
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
-              w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35 * k, 0.72 * k, H)).fill(inn ? 0x2a3a4a : lit ? PAL.windowLit : PAL.window);
+              const big = shop && isWin && face === 'L' && !inn; // a shop window fills the bay
+              w.poly(facePoly(face, x, s.y, big ? 0.06 : 0.3, big ? 0.94 : 0.7, (big ? 0.1 : 0.35) * k, (big ? 0.74 : 0.72) * k, H)).fill(inn ? 0x2a3a4a : lit ? PAL.windowLit : PAL.window);
               if (inn) { // curtains: two drapes and a rail
                 const cc = [0xb8a888, 0x8a6a6a, 0x7a8a7a, 0xc8c0b0][Math.floor(hash2(tx, ty) * 4)], sh2 = face === 'L' ? 1 : 0.74;
                 w.poly(facePoly(face, x, s.y, 0.22, 0.42, 0.3 * k, 0.8 * k, H)).fill(shade(cc, sh2)); w.poly(facePoly(face, x, s.y, 0.58, 0.78, 0.3 * k, 0.8 * k, H)).fill(shade(cc, sh2 * 0.92));
@@ -222,7 +304,20 @@ export class ChunkWorld {
               const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53 * k, H);
               if (lit && !inn) windows.push({ x: wx, y: wy, lit });
             }
+            if (shop) { // a striped canvas awning over the shop front
+              const ac = AWNING[bi % AWNING.length], ox = -14, oy = 19;
+              for (const [u0, u1, c] of [[0, 0.5, ac], [0.5, 1, 0xb8ad94]] as const) {
+                const p0 = facePt('L', x, s.y, u0, 0.97 * k, H), p1 = facePt('L', x, s.y, u1, 0.97 * k, H);
+                w.poly([p0[0], p0[1], p1[0], p1[1], p1[0] + ox, p1[1] + oy, p0[0] + ox, p0[1] + oy]).fill(shade(c, 0.9));
+              }
+              const p0 = facePt('L', x, s.y, 0, 0.97 * k, H), p1 = facePt('L', x, s.y, 1, 0.97 * k, H);
+              w.moveTo(p0[0] + ox, p0[1] + oy).lineTo(p1[0] + ox, p1[1] + oy).stroke({ color: shade(ac, 0.6), width: 3 });
+            }
           }
+        }
+        if (t === Tile.Wall || t === Tile.Window || t === Tile.Floor || t === Tile.Obstacle) { // upper storeys rise over the south and east edges
+          const tb = buildingAtTile(map, tx, ty);
+          if (tb && tb.floors && tb.floors > 1 && (tx === tb.x + tb.w - 1 || ty === tb.y + tb.h - 1)) facadeBand(nearG(tb, tx + ty), tb, tx, ty, s.x, s.y, windows);
         }
       }
     const props = map.src ? map.src.propsIn(cx, cy) : this.byChunk[key] ?? [], lamps: { x: number; y: number }[] = [], puddles: Prop[] = [];
@@ -243,12 +338,12 @@ export class ChunkWorld {
       } else if (p.kind === 'drive') {
         const a = worldToScreen(p.x - 0.5, p.y - 0.5), b2 = worldToScreen(p.x + 0.5, p.y - 0.5), c2 = worldToScreen(p.x + 0.5, p.y + 0.5), d2 = worldToScreen(p.x - 0.5, p.y + 0.5);
         ground.poly([a.x, a.y, b2.x, b2.y, c2.x, c2.y, d2.x, d2.y]).fill({ color: 0x77766c, alpha: 0.95 });
-      } else if (p.kind === 'lamp') lamps.push({ x: p.x, y: p.y });
+      } else if (p.kind === 'lamp' && !this.hidden(p.x, p.y)) lamps.push({ x: p.x, y: p.y });
     }
     const roofs: Roof[] = [];
     const own = map.src ? map.src.ownBuildingsIn(cx, cy) : map.buildings.filter((b) => Math.floor(b.x / CHUNK) === cx && Math.floor(b.y / CHUNK) === cy);
     own.forEach((b) => {
-      const g = drawRoof(b, wallHOf(b));
+      const g = drawRoof(b, heightOf(b));
       g.zIndex = b.x + b.w + b.y + b.h + 0.9;
       this.objects.addChild(g);
       roofs.push({ b, g });

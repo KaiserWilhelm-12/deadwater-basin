@@ -9,7 +9,7 @@ import { Building, insideBuilding } from './sim/map';
 import { GameState } from './sim/state';
 import type { Interp } from './interp';
 
-type Roof = { b: Building; g: Graphics };
+type Roof = { b: Building; g: Graphics; behind?: boolean };
 interface Z { puppet: Figure; anim: Animator; bar: Graphics; hp: number; lx: number; ly: number; fx: number; fy: number }
 interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
@@ -38,7 +38,7 @@ export class EntityLayer {
 
   sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
     // things under an opaque roof are hidden (free fog of war)
-    const hidden = (x: number, y: number) => roofs.some((r) => r.g.alpha > 0.4 && insideBuilding(r.b, x, y));
+    const hidden = (x: number, y: number) => roofs.some((r) => (r.g.alpha > 0.4 || r.behind) && insideBuilding(r.b, x, y));
     const px = s.player.x, py = s.player.y;
     const cLive = new Set<number>();
     for (const c of s.containers) if (Math.abs(c.x - px) < SHOW_RADIUS && Math.abs(c.y - py) < SHOW_RADIUS) cLive.add(c.id); // only crates that can be on screen get a Graphics

@@ -16,6 +16,11 @@ function box(g: Graphics, w: number, d: number, h: number, col: number) {
   g.poly([P(x0, y0, h), P(x1, y0, h), P(x1, y1, h), P(x0, y1, h)].flat()).fill(shade(col, 1.15)); // top
 }
 
+/** Police cars are sedans and ambulances vans; anything else is picked by position. */
+const carModel = (p: Prop) => (p.v === 8 ? 0 : p.v === 9 ? 3 : p.v + (p.x | 0));
+/** Facing of a parked or crashed car: r 0 along x, 1 along y, 2 and 3 skewed across the lane (a crash). */
+const carDir = (p: Prop): [number, number] => { const f = p.v & 1 ? -1 : 1; return p.r === 0 ? [f, 0] : p.r === 1 ? [0, f] : p.r === 2 ? [f, f] : [f, -f]; };
+
 const CAR_COLS = [0x7a4435, 0x3f5560, 0x585e52, 0x6a6258, 0x4a4a58];
 
 /** Builds the decor/solid prop Graphics (puddles + litter are baked into the ground elsewhere). The caller adds and destroys them. */
@@ -56,10 +61,16 @@ export function buildProps(props: Prop[]): Graphics[] {
     } else if (p.kind === 'bin') {
       box(g, 0.9, 0.9, 30, 0x405448);
       g.rect(-10, -34, 20, 4).fill(0x2a3a30);
-    } else if (p.kind === 'car' && (() => { const flip = p.v & 1 ? -1 : 1; return carFrame(p.v + (p.x | 0), p.r ? 0 : flip, p.r ? flip : 0); })()) {
-      const flip = p.v & 1 ? -1 : 1, cf = carFrame(p.v + (p.x | 0), p.r ? 0 : flip, p.r ? flip : 0)!;
+    } else if (p.kind === 'car' && carFrame(carModel(p), ...carDir(p))) {
+      const cf = carFrame(carModel(p), ...carDir(p))!, siren = p.v === 8 || p.v === 9;
       g.ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 });
-      const sp = new Sprite(cf.tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = hash2(p.x, p.y) < 0.3 ? 0x5a4a40 : CAR_TINTS[(p.v * 3 + (p.y | 0)) % CAR_TINTS.length]; g.addChild(sp); // some are rusted wrecks
+      const sp = new Sprite(cf.tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE);
+      sp.tint = p.v === 8 ? 0x3a4352 : p.v === 9 ? 0xe2ded4 : hash2(p.x, p.y) < 0.3 ? 0x5a4a40 : CAR_TINTS[(p.v * 3 + (p.y | 0)) % CAR_TINTS.length]; g.addChild(sp); // some are rusted wrecks; police dark blue, ambulance white
+      if (siren) { // a dead light bar on the roof (a child, so it draws over the sprite)
+        const bar = new Graphics(), y = p.v === 8 ? -40 : -62;
+        bar.rect(-9, y, 9, 5).fill(p.v === 8 ? 0x2a4a9a : 0xb83a2e); bar.rect(0, y, 9, 5).fill(0xb83a2e); bar.rect(-9, y + 5, 18, 1).fill(0x15181a);
+        g.addChild(bar);
+      }
     } else if (p.kind === 'car') {
       const col = CAR_COLS[p.v % CAR_COLS.length];
       const w = p.r ? 1.9 : 4.6, d = p.r ? 4.6 : 1.9;
@@ -120,6 +131,27 @@ export function buildProps(props: Prop[]): Graphics[] {
       g.poly([q(-0.5, y1, 0), q(0.5, y1, 0), q(0.5, y1 + 0.35, -2), q(-0.5, y1 + 0.35, -2)].flat()).fill(0x7a6040); // step
       for (const px of [x0 + 0.15, x1 - 0.15]) { const t0 = q(px, y1 - 0.1, h), t1 = q(px, y1 - 0.1, h + 44); g.rect(t0[0] - 2, t1[1], 4, t0[1] - t1[1]).fill(0xd8d2c4); }
       g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.45; out.push(g); continue;
+    } else if (p.kind === 'signal') { // a dead traffic signal: pole, mast arm over the street, a hanging head
+      const arm = p.r === 1 ? worldToScreen(-4, 0) : worldToScreen(4, 0), ax = arm.x, ay = arm.y - 66;
+      g.ellipse(0, 0, 6, 3).fill({ color: 0x000000, alpha: 0.3 });
+      g.rect(-2, -70, 4, 70).fill(0x2a3034);
+      g.moveTo(0, -66).lineTo(ax, ay).stroke({ color: 0x2a3034, width: 3 });
+      g.rect(ax - 4, ay, 8, 20).fill(0x1e2326);
+      for (const [k, c] of [[0, 0x5a2420], [1, 0x5a4a1e], [2, 0x1e4a2c]] as const) g.circle(ax, ay + 4 + k * 6, 2.2).fill(c);
+      g.rect(2, -40, 6, 8).fill(0x1e2326); g.rect(3, -39, 4, 3).fill(0x4a3a2a); // walk box
+    } else if (p.kind === 'debris') { // rubble, broken glass, paper, brick: flat on the ground
+      const cols = [[0x7a7a74, 0x5e5e58], [0xb8ccd4, 0x8aa4b0], [0xc8c0a8, 0x8a8470], [0x8a4f3e, 0x6a4034]][p.v % 4];
+      for (let k = 0; k < 7; k++) {
+        const a = hash2(p.x * 5 + k, p.y * 3) * 6.28, d = hash2(p.x + k * 7, p.y * 11) * 16, x = Math.cos(a) * d, y = Math.sin(a) * d * 0.5, r = 2 + hash2(p.x * 3, p.y + k) * 3;
+        g.poly([x - r, y, x, y - r * 0.6, x + r, y + 0.5, x + 0.5, y + r * 0.5]).fill({ color: cols[k & 1], alpha: p.v === 1 ? 0.7 : 0.95 });
+      }
+      g.position.set(s.x, s.y); g.zIndex = Math.floor(p.x) + Math.floor(p.y) - 0.5; out.push(g); continue;
+    } else if (p.kind === 'weeds') { // tufts through the cracks
+      const col = [0x4a5a32, 0x5a6a3a, 0x6a6a3e, 0x46583a][p.v % 4];
+      for (let k = 0; k < 5; k++) {
+        const x = (hash2(p.x + k, p.y * 3) - 0.5) * 22, y = (hash2(p.x * 7, p.y + k) - 0.5) * 9, h = 5 + hash2(p.x + k * 3, p.y) * 7;
+        g.poly([x - 3, y, x - 1, y - h, x, y - 1, x + 1.5, y - h * 0.8, x + 3, y]).fill(shade(col, 0.85 + k * 0.06));
+      }
     } else if (p.kind === 'rock') {
       g.ellipse(0, 0, 10, 5).fill({ color: 0x000000, alpha: 0.25 });
       g.poly([-10, 0, -6, -12, 3, -15, 10, -4, 8, 0]).fill(0x6a6e70);

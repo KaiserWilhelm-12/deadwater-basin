@@ -29,7 +29,7 @@ import { type Figure, makeFigure, loadCharAtlases, survivorAtlases, INFECTED_ATL
 import { Interp } from './interp';
 import { Atmosphere } from './atmosphere';
 import { Sfx } from './audio';
-import { ChunkWorld, GroundTex } from './world';
+import { ChunkWorld, GroundTex, occludes } from './world';
 
 const PIXEL_BUDGET = 1.7e6;
 const PRESETS: Record<string, number> = { battery: 0.65, balanced: 0.78, high: 1 };
@@ -137,7 +137,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   const setLook = () => { void buildFigure().then((f) => { pPuppet.destroy(); pPuppet = f; objects.addChild(pPuppet.container); pAnim.reset(); }); };
   let pLX = s.player.x, pLY = s.player.y;
   let cam = worldToScreen(s.player.x, s.player.y);
-  { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity); } // first frame: everything near the start, built up front
+  { const ct = screenToWorld(cam.x, cam.y); cw.update(ct.x, ct.y, 40, Infinity, rw?.dt?.near(ct.x, ct.y, 64) ? 32 : 0); } // first frame: everything near the start, built up front
   let lookX = 0, lookY = 0, carZ = 1;
   let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
@@ -241,8 +241,10 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     pPuppet.container.position.set(sp.x, sp.y);
     pPuppet.container.zIndex = rp.x + rp.y;
     pPuppet.container.alpha = p.hurtT > 0 && Math.floor(p.hurtT * 20) % 2 === 0 ? 0.55 : 1;
-    for (const r of roofs) { // roofs fade out while the player is inside
-      const target = insideBuilding(r.b, p.x, p.y) ? 0 : 1;
+    for (const r of roofs) { // roofs fade out while the player is inside, and a tall building turns see-through while it hides the player
+      const inside = insideBuilding(r.b, p.x, p.y);
+      r.behind = !inside && occludes(r.b, p.x, p.y);
+      const target = inside ? 0 : r.behind ? 0.3 : 1;
       r.g.alpha += (target - r.g.alpha) * (1 - Math.exp(-10 * frameDt));
       const nr = cw.nearOf(r.b); if (nr) { const na = 1 - (1 - r.g.alpha) * 0.85; for (const n of nr) n.alpha = na; } // near walls ghost out with the roof
     }
@@ -263,7 +265,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     { // stream chunks around the camera: tiles covered by the screen, plus a margin
       const zz = input.zoom * carZ, ct = screenToWorld(cam.x, cam.y), a = app.screen.width / 2 / zz / 64 + app.screen.height / 2 / zz / 32 + 2;
       const tc0 = performance.now(), n0 = cw.loaded;
-      cw.update(ct.x, ct.y, a, 1);
+      cw.update(ct.x, ct.y, a, 1, rw?.dt?.near(ct.x, ct.y, 64) ? 32 : 0);
       if (cw.loaded !== n0) perf.chunk.push(performance.now() - tc0);
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art

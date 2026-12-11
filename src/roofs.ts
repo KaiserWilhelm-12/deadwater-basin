@@ -2,6 +2,8 @@ import { Graphics } from 'pixi.js';
 import { hash2, shade } from './palette';
 import { worldToScreen } from './sim/iso';
 import type { Building } from './sim/map';
+import { STYLE } from './sim/downtown';
+import { STOREY, STYLE_COL } from './facades';
 
 /** Muted American siding and trim colours: weathered, never saturated. */
 const SIDING = [0xb9b3a0, 0xa9a28a, 0x8c9a9c, 0x7f8f84, 0xa88c78, 0x9a7a62, 0x8d95a3, 0xb2a48c, 0x7b6a58, 0xa7a79c];
@@ -16,6 +18,7 @@ export const isPitched = (b: Building) => (b.kind ? PITCHED.has(b.kind) : b.w * 
 const idOf = (b: Building) => Math.abs(b.id ?? b.x * 31 + b.y);
 export function wallColor(b: Building): number {
   const i = idOf(b), k = b.kind;
+  if (b.style !== undefined) { const c = STYLE_COL[b.style] ?? STYLE_COL[STYLE.grid]; return c[i % c.length]; }
   if (k === 'house' || k === 'cabin' || k === 'farm' || k === 'garage' || k === undefined) return SIDING[i % SIDING.length];
   if (k === 'shop' || k === 'grocery' || k === 'pharmacy' || k === 'diner' || k === 'hardware' || k === 'library') return hash2(i, 4) < 0.55 ? BRICK[i % BRICK.length] : COMMERCIAL[i % COMMERCIAL.length];
   if (k === 'warehouse' || k === 'depot') return METAL[i % METAL.length];
@@ -68,11 +71,13 @@ export function drawRoof(b: Building, wallH: number): Graphics {
     }
     return g;
   }
-  // flat commercial or industrial roof: membrane, parapet rim, vents and units
-  const base = ROOF_FLAT[i % ROOF_FLAT.length], rim = 7;
+  if (b.style === STYLE.skeleton) { siteTop(g, b, i, P, box); return g; }
+  // flat commercial or industrial roof: membrane, parapet rim, vents and units (a garage gets a parking deck instead)
+  const deck = b.style === STYLE.parking, base = deck ? 0x4c4d4b : ROOF_FLAT[i % ROOF_FLAT.length], rim = 7;
   poly([P(x0, y0, 0), P(x1, y0, 0), P(x1, y1, 0), P(x0, y1, 0)], base);
-  for (let k = 1; k < b.w; k += 3) g.moveTo(...P(x0 + k, y0)).lineTo(...P(x0 + k, y1)).stroke({ color: 0x000000, alpha: 0.14, width: 1 });
-  for (let k = 0; k < 3 + Math.floor((b.w * b.h) / 260); k++) {
+  if (deck) parkingDeck(g, b, i, P, box);
+  else for (let k = 1; k < b.w; k += 3) g.moveTo(...P(x0 + k, y0)).lineTo(...P(x0 + k, y1)).stroke({ color: 0x000000, alpha: 0.14, width: 1 });
+  for (let k = 0; !deck && k < 3 + Math.floor((b.w * b.h) / 260); k++) {
     const ux = x0 + 2 + hash2(i, 20 + k) * (b.w - 6), uy = y0 + 2 + hash2(i, 40 + k) * (b.h - 5), big = hash2(i, 60 + k) < 0.4;
     box(ux, uy, ux + (big ? 3 : 1.6), uy + (big ? 2.2 : 1.4), 0, big ? 7 : 5, big ? 0x8f9696 : 0x6a7070); // AC units and vents
   }
@@ -81,5 +86,70 @@ export function drawRoof(b: Building, wallH: number): Graphics {
   poly([P(x1, y0, 0), P(x1, y1, 0), P(x1, y1, rim), P(x1, y0, rim)], shade(wallColor(b), 0.7), shade(wallColor(b), 0.45));
   g.moveTo(...P(x0, y0, rim)).lineTo(...P(x1, y0, rim)).lineTo(...P(x1, y1, rim)).stroke({ color: shade(wallColor(b), 1.25), width: 2 });
   g.moveTo(...P(x0, y0, rim)).lineTo(...P(x0, y1, rim)).lineTo(...P(x1, y1, rim)).stroke({ color: shade(wallColor(b), 1.25), width: 2 });
+  if (b.style !== undefined && !deck) crown(g, b, i, P, box);
   return g;
+}
+
+type Pt = (x: number, y: number, h?: number) => readonly [number, number];
+type Box = (x0: number, y0: number, x1: number, y1: number, h0: number, h1: number, c: number) => void;
+
+/** What stands on a downtown roof: towers get a setback, a plant room and masts or a helipad; lower blocks get a water tank. */
+function crown(g: Graphics, b: Building, i: number, P: Pt, box: Box) {
+  const f = b.floors ?? 1, wc = wallColor(b), x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+  const mast = (x: number, y: number, h0: number, h1: number) => { g.moveTo(...P(x, y, h0)).lineTo(...P(x, y, h1)).stroke({ color: 0x2e3236, width: 2 }); const [mx, my] = P(x, y, h1); g.circle(mx, my, 2.5).fill(0xc8463a); };
+  if (f >= 10) {
+    const heli = b.w >= 18 && b.h >= 16 && hash2(i, 70) < 0.35;
+    const ix = b.w * 0.22, iy = b.h * 0.22, sx0 = x0 + ix, sy0 = y0 + iy, sx1 = heli ? x0 + b.w * 0.55 : x1 - ix, sy1 = heli ? y0 + b.h * 0.55 : y1 - iy;
+    const hs = f >= 18 ? STOREY * 2 : STOREY; // a setback storey or two, then the plant room on top
+    box(sx0, sy0, sx1, sy1, 0, hs, shade(wc, 0.92));
+    box(sx0 + 1.5, sy0 + 1.5, sx0 + Math.max(3, (sx1 - sx0) * 0.5), sy0 + Math.max(2.5, (sy1 - sy0) * 0.45), hs, hs + 16, 0x7a7e7e);
+    mast(sx0 + (sx1 - sx0) * 0.7, sy0 + (sy1 - sy0) * 0.6, hs, hs + 70 + hash2(i, 71) * 50);
+    if (hash2(i, 72) < 0.5) mast(sx0 + (sx1 - sx0) * 0.3, sy0 + (sy1 - sy0) * 0.75, hs, hs + 40);
+    if (heli) { // a helipad on the open corner of the roof
+      const [cx, cy] = P(x0 + b.w * 0.76, y0 + b.h * 0.76), r = Math.min(b.w, b.h) * 0.17;
+      g.ellipse(cx, cy, r * 45, r * 22.6).fill(0x3e403e).stroke({ color: 0xb8b4a0, width: 2 });
+      const hw = r * 11, hh = r * 8;
+      g.moveTo(cx - hw, cy - hh).lineTo(cx - hw, cy + hh).moveTo(cx + hw, cy - hh).lineTo(cx + hw, cy + hh).moveTo(cx - hw, cy).lineTo(cx + hw, cy).stroke({ color: 0xb8b4a0, width: 3 });
+    }
+  } else if (hash2(i, 73) < 0.55 && b.w >= 8 && b.h >= 7) { // a wooden water tank on a steel stand
+    const tx = x0 + 2 + hash2(i, 74) * (b.w - 5), ty = y0 + 1.5 + hash2(i, 75) * (b.h - 4.5), [cx, cy] = P(tx + 1, ty + 1);
+    for (const [dx, dy] of [[-14, 0], [14, 0], [0, -7], [0, 7]]) g.moveTo(cx + dx, cy + dy).lineTo(cx + dx * 0.8, cy + dy * 0.8 - 16).stroke({ color: 0x2e3032, width: 2 });
+    g.rect(cx - 16, cy - 40, 32, 24).fill(0x6e5038);
+    for (const yy of [-34, -26]) g.moveTo(cx - 16, cy + yy).lineTo(cx + 16, cy + yy).stroke({ color: 0x3a2a20, width: 1 });
+    g.ellipse(cx, cy - 16, 16, 6).fill(0x5e4430);
+    g.poly([cx - 18, cy - 40, cx + 18, cy - 40, cx, cy - 54]).fill(0x4a3c32);
+  }
+}
+
+/** The top deck of a parking garage: stall lines, a few cars left behind, two light poles. */
+function parkingDeck(g: Graphics, b: Building, i: number, P: Pt, box: Box) {
+  const CARS = [0x7a3a34, 0x4a5a6a, 0x8a8a84, 0x3e4a3e, 0x9a8a6a, 0x2e3236];
+  for (const ry of [b.y + 1, b.y + b.h - 6]) for (let k = 0; 3 * k + 3 < b.w - 1; k++) {
+    const x = b.x + 2 + 3 * k;
+    g.moveTo(...P(x, ry)).lineTo(...P(x, ry + 5)).stroke({ color: 0xb8b4a0, alpha: 0.55, width: 1 });
+    if (hash2(i + k, ry) < 0.3) { const c = CARS[Math.floor(hash2(k, i + ry) * CARS.length)]; box(x + 0.5, ry + 0.6, x + 2.5, ry + 4.6, 0, 8, c); box(x + 0.8, ry + 1.7, x + 2.2, ry + 3.6, 8, 14, shade(c, 0.75)); } // body and cabin
+  }
+  for (const [x, y] of [[b.x + b.w * 0.3, b.y + b.h * 0.5], [b.x + b.w * 0.7, b.y + b.h * 0.5]]) {
+    g.moveTo(...P(x, y)).lineTo(...P(x, y, 44)).stroke({ color: 0x3a3e40, width: 2 });
+    const [lx, ly] = P(x, y, 44); g.rect(lx - 4, ly - 2, 8, 3).fill(0x6a6e70);
+  }
+}
+
+/** The top of a building site: a half-poured deck, column stubs at the edge and a tower crane. */
+function siteTop(g: Graphics, b: Building, i: number, P: Pt, box: Box) {
+  const x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h, mx = x0 + b.w * 0.6, my = y0 + b.h * 0.6;
+  g.poly([...P(x0, y0), ...P(mx, y0), ...P(mx, my), ...P(x0, my)]).fill(0x9a9890);
+  g.poly([...P(x0, y0), ...P(x1, y0), ...P(x1, y1), ...P(x0, y1)]).stroke({ color: 0xb4b2aa, width: 3 });
+  for (let k = 0; k <= b.w; k += 4) g.moveTo(...P(x0 + k, y1)).lineTo(...P(x0 + k, y1, 14)).stroke({ color: 0x8a5a30, width: 1.5 });
+  for (let k = 0; k <= b.h; k += 4) g.moveTo(...P(x1, y0 + k)).lineTo(...P(x1, y0 + k, 14)).stroke({ color: 0x8a5a30, width: 1.5 });
+  const cx = x0 + 2 + hash2(i, 80) * 3, cy = y0 + 2 + hash2(i, 81) * 3, top = 150 + hash2(i, 82) * 60, Y = 0xc89a3a;
+  box(cx, cy, cx + 1, cy + 1, 0, top, Y); // mast
+  for (let h = 10; h < top; h += 12) g.moveTo(...P(cx, cy + 1, h)).lineTo(...P(cx + 1, cy + 1, h + 12)).stroke({ color: shade(Y, 0.55), width: 1 }); // lattice
+  const jib = 22 + hash2(i, 83) * 8, tail = 7;
+  g.moveTo(...P(cx - tail, cy + 0.5, top)).lineTo(...P(cx + jib, cy + 0.5, top)).stroke({ color: Y, width: 3 });
+  g.moveTo(...P(cx + 0.5, cy + 0.5, top + 22)).lineTo(...P(cx + jib * 0.7, cy + 0.5, top)).moveTo(...P(cx + 0.5, cy + 0.5, top + 22)).lineTo(...P(cx - tail, cy + 0.5, top)).stroke({ color: shade(Y, 0.7), width: 1.5 });
+  box(cx - tail, cy, cx - tail + 2, cy + 1, top - 10, top + 2, 0x6a6c6a); // counterweight
+  const hx = cx + jib * (0.4 + hash2(i, 84) * 0.4);
+  g.moveTo(...P(hx, cy + 0.5, top)).lineTo(...P(hx, cy + 0.5, top - 70)).stroke({ color: 0x2a2a2a, width: 1 });
+  const [kx, ky] = P(hx, cy + 0.5, top - 70); g.rect(kx - 3, ky, 6, 6).fill(0x4a4a48);
 }
