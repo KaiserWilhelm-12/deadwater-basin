@@ -1,6 +1,7 @@
 /* In-game HUD layout. Shared pieces (glass panels, buttons, slots, bars, key chips, tooltips, toasts) are in ui/theme.css. */
 .hud { position: fixed; inset: 0; pointer-events: none; font-size: var(--dw-fs-s); --safe-t: max(8px, env(safe-area-inset-top)); --safe-r: max(8px, env(safe-area-inset-right)); --safe-b: max(10px, env(safe-area-inset-bottom)); --safe-l: max(8px, env(safe-area-inset-left)); }
-.hud button { pointer-events: auto; touch-action: none; }
+.hud button { pointer-events: auto; touch-action: manipulation; } /* lists of buttons (crafting, creator) must still scroll by touch */
+.hud-actions button, .hud-hotbar button, .hud-util button { touch-action: none; } /* in-world controls: a held finger must not pan or zoom the page */
 
 /* top left: needs and the info line */
 .hud-tl { position: absolute; top: var(--safe-t); left: var(--safe-l); display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
