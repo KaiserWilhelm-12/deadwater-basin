@@ -61,11 +61,17 @@
 
 /* step 2 */
 .cr-occs { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 6px; }
-.cr-kit { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
-.cr-points { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; padding: 8px 10px; border: 1px solid var(--dw-line); background: var(--dw-inset); }
-.cr-points b { font: bold 24px var(--dw-head); color: var(--dw-amber); min-width: 2ch; text-align: right; }
-.cr-points b.neg { color: var(--dw-red); }
-.cr-points span { color: var(--dw-muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; }
+.cr-kit { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-top: 8px; }
+.cr-kitlabel { margin: 0 4px 0 0; }
+.cr-kit .dw-tag { display: inline-flex; align-items: center; gap: 5px; }
+.cr-ib { width: 38px; height: 38px; }
+.cr-cols .dw-card { min-height: 0; padding-block: 5px; }
+.cr-skills { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 4px; font-size: var(--dw-fs-xs); letter-spacing: 0.06em; color: var(--dw-sage); }
+.dw-card[aria-pressed='true'] .cr-skills { color: var(--dw-amber2); }
+.cr-traithead { align-items: center; margin-top: 14px; color: var(--dw-text); }
+.cr-points { display: inline-flex; align-items: center; gap: 6px; color: var(--dw-muted); }
+.cr-points b { min-width: 30px; padding: 1px 6px; border: 1px solid var(--dw-amber2); background: var(--dw-amber-bg); font: bold 16px var(--dw-head); color: var(--dw-amber); text-align: center; letter-spacing: 0; }
+.cr-points b.neg { border-color: var(--dw-red); background: var(--dw-red-bg); color: var(--dw-red); }
 .cr-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .cr-cols .cr-occs { grid-template-columns: 1fr; }
 

@@ -10,6 +10,7 @@ import { NEUTRAL } from './anim/pose';
 import type { Figure } from './anim/sprites';
 import { BASE_POINTS, PROFESSIONS, SKILL_NAMES, TRAITS, remainingPoints, traitConflict } from './sim/skills';
 import { ITEM_NAMES, ItemId } from './sim/items';
+import { Icon } from './ui/Icon';
 import { thumb } from './thumbs';
 import './ui/theme.css';
 import './creator.css';
@@ -128,6 +129,7 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
 
   const traitCard = (t: (typeof TRAITS)[number]) => { const on = traits.includes(t.id), w = why(t.id); return (
     <button key={t.id} className="dw-card" aria-pressed={on} disabled={!!w && !on} title={w || t.blurb} onClick={() => toggle(t.id, t.cost)}>
+      <span className="dw-iconbox cr-ib"><Icon id={`trait/${t.id}`} /></span>
       <span className="txt"><span className={t.cost > 0 ? 'dw-cost' : 'dw-cost gain'}>{t.cost > 0 ? `-${t.cost}` : `+${-t.cost}`}</span>{t.name}<small>{w || t.blurb}</small></span>
     </button>); };
 
@@ -149,13 +151,16 @@ export function CreatorScreen({ ctl }: { ctl: () => Controller }) {
   ) : stage === 2 ? (
     <div className="cr-pane" key="s2">
       <Group title="Occupation" hint="a head start, never a lock-out">
-        <div className="cr-occs">{PROFESSIONS.map((p) => <button key={p.id} className="dw-card" aria-pressed={occ === p.id} onClick={() => setOcc(p.id)}><span className="txt">{p.name}<small>{p.blurb}</small></span></button>)}</div>
+        <div className="cr-occs">{PROFESSIONS.map((p) => <button key={p.id} className="dw-card" aria-pressed={occ === p.id} onClick={() => setOcc(p.id)}>
+          <span className="dw-iconbox cr-ib"><Icon id={`occ/${p.id}`} /></span>
+          <span className="txt">{p.name}<small>{p.blurb}</small>
+            <span className="cr-skills">{Object.entries(p.skills).map(([k, v]) => <span key={k}>{SKILL_NAMES[k as keyof typeof SKILL_NAMES]} +{v}</span>)}</span></span></button>)}</div>
         <div className="cr-kit">
-          {Object.entries(pr.skills).map(([k, v]) => <span key={k} className="dw-tag">{SKILL_NAMES[k as keyof typeof SKILL_NAMES]} <b>{v}</b></span>)}
-          {Object.entries(pr.items).map(([k, v]) => <span key={k} className="dw-tag">{ITEM_NAMES[k as ItemId]} <b>x{v}</b></span>)}
+          <span className="dw-label cr-kitlabel">Starting kit</span>
+          {Object.entries(pr.items).map(([k, v]) => <span key={k} className="dw-tag"><Icon id={`item/${k}`} size={16} />{ITEM_NAMES[k as ItemId]} <b>x{v}</b></span>)}
         </div>
       </Group>
-      <div className="cr-points"><b className={left < 0 ? 'neg' : ''}>{left}</b><span>of {BASE_POINTS} trait points left · flaws give points back</span></div>
+      <div className="dw-label cr-traithead">Traits<span className="cr-points" aria-live="polite"><b className={left < 0 ? 'neg' : ''}>{left}</b> of {BASE_POINTS} points left</span><i>flaws give points back</i></div>
       <div className="cr-cols">
         <Group title="Strengths"><div className="cr-occs">{TRAITS.filter((t) => t.cost > 0).map(traitCard)}</div></Group>
         <Group title="Flaws"><div className="cr-occs">{TRAITS.filter((t) => t.cost <= 0).map(traitCard)}</div></Group>
