@@ -3,6 +3,7 @@ import { zombieVsBarricade } from './base';
 import { woundFromHit } from './body';
 import { FX, hasTrait } from './skills';
 import { TUNING } from './items';
+import { darknessAt } from './daylight';
 import { GameMap, isBlocked, moveWithCollision, setTile, Tile, tileAt } from './map';
 import { findPath, losClear, walkClear } from './path';
 import { GAIT_NOISE, gaitOf } from './gait';
@@ -10,8 +11,8 @@ import { rand, randRange } from './rng';
 import { GameEvent, GameState, Zombie } from './state';
 import type { Vec } from './iso';
 
-const isNight = (t: number) => { const p = (t % TUNING.dayLength) / TUNING.dayLength; return p > 0.65; };
-export const sightRange = (t: number) => (isNight(t) ? TUNING.sightNight : TUNING.sightDay);
+/** How far an infected sees at time t: blends from day to night sight along the same dusk ramp that darkens the screen. */
+export const sightRange = (t: number) => TUNING.sightDay + (TUNING.sightNight - TUNING.sightDay) * darknessAt(t);
 
 /** Player's continuous noise radius this tick, from movement. */
 export function playerNoise(moveMag: number, p?: { skills?: { stealth: { lvl: number } }; traits?: string[] }): number {
@@ -20,8 +21,9 @@ export function playerNoise(moveMag: number, p?: { skills?: { stealth: { lvl: nu
 }
 
 function hear(s: GameState, m: GameMap, z: Zombie, moveMag: number) {
-  const src = [{ x: s.player.x, y: s.player.y, r: playerNoise(moveMag, s.player) }, ...s.noises];
-  for (const n of src) {
+  const pr = playerNoise(moveMag, s.player), ns = s.noises;
+  for (let i = -1; i < ns.length; i++) {
+    const n = i < 0 ? { x: s.player.x, y: s.player.y, r: pr } : ns[i];
     const d = Math.hypot(n.x - z.x, n.y - z.y);
     const r = losClear(m, z.x, z.y, n.x, n.y) ? n.r : n.r * 0.7; // walls muffle
     if (d <= r && z.mode !== 'chase') { z.mode = 'investigate'; z.tx = n.x; z.ty = n.y; z.timer = 10; z.path = []; return; }

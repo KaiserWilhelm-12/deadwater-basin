@@ -9,6 +9,7 @@ import { tickHome } from './homestead';
 import { coldMult, tickWeather } from './weather';
 import { tickUtilities } from './utilities';
 import { rand } from './rng';
+import { darknessAt } from './daylight';
 import { cullFar, freeSpot, GameEvent, GameState, rollLoot, seedAround, spawnZombie, Zombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 
@@ -218,7 +219,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
     const dx = z.x - p.x, dy = z.y - p.y;
     if (!m.id || dx * dx + dy * dy < act2) updateZombie(s, m, z, dt, mag, ev);
   }
-  s.noises = s.noises.map((n) => ({ ...n, t: n.t - dt })).filter((n) => n.t > 0);
+  { let w = 0; for (const n of s.noises) { n.t -= dt; if (n.t > 0) s.noises[w++] = n; } s.noises.length = w; }
 
   s.spawnT += dt;
   const night = darkness(s) > 0.5, cap = night ? TUNING.nightZombieCap : TUNING.zombieCap;
@@ -235,10 +236,4 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
 export { playerNoise };
 export const dayNumber = (s: GameState) => Math.floor(s.time / TUNING.dayLength) + 1;
 /** 0 = full daylight, 1 = deepest night. */
-export const darkness = (s: GameState) => {
-  const p = (s.time % TUNING.dayLength) / TUNING.dayLength;
-  if (p < 0.6) return 0;
-  if (p < 0.7) return (p - 0.6) / 0.1;
-  if (p < 0.95) return 1;
-  return (1 - p) / 0.05;
-};
+export const darkness = (s: GameState) => darknessAt(s.time);

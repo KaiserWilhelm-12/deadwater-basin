@@ -17,6 +17,8 @@ export interface PoseParams {
   limp: boolean;   // right arm hangs useless (advanced decay)
   weapon: WeaponKind;
   t: number;       // seconds, for idle sway
+  /** 0..1 per-individual offset so a crowd does not move in lockstep. */
+  seed?: number;
 }
 
 export interface Joints {

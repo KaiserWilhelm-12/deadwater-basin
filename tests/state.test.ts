@@ -12,3 +12,24 @@ describe('save repair', () => {
     for (const z of s.zombies) expect(isBlocked(m, z.x, z.y)).toBe(false);
   });
 });
+
+describe('daylight and saves', () => {
+  it('infected sight fades smoothly with the dusk instead of snapping', async () => {
+    const { sightRange } = await import('../src/sim/zombie');
+    const { TUNING } = await import('../src/sim/items');
+    const d = TUNING.dayLength;
+    expect(sightRange(0.3 * d)).toBe(TUNING.sightDay);
+    expect(sightRange(0.8 * d)).toBe(TUNING.sightNight);
+    const mid = sightRange(0.65 * d);
+    expect(mid).toBeLessThan(TUNING.sightDay);
+    expect(mid).toBeGreaterThan(TUNING.sightNight);
+  });
+  it('does not save chase paths and loads zombies without them', async () => {
+    const { serialize, deserialize } = await import('../src/sim/state');
+    const s = createState(generateMap(), 3);
+    s.zombies[0].path = [{ x: 1, y: 2 }];
+    const json = serialize(s);
+    expect(json).not.toContain('"path"');
+    expect(deserialize(json)!.zombies[0].path).toEqual([]);
+  });
+});

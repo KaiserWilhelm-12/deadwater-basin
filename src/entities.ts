@@ -14,6 +14,15 @@ interface Z { flashT: number; puppet: Figure; anim: Animator; bar: Graphics; hp:
 interface Corpse { puppet: Figure; anim: Animator; age: number; x: number; y: number; fx: number; fy: number }
 
 export const HIT_TINT = 0xff6a5a, HIT_FLASH_SECS = 0.09, BLOOD_TINT = 0x7a1010, BLOOD_SECS = 0.4, BLOOD_PER_HIT = 6, BLOOD_POOL = 24;
+export const DECAL_POOL = 40, DECAL_SECS = 30, DECAL_FADE = 8;
+/** A soft round blob drawn once on a canvas, shared by every stain. */
+function blobTexture(): Texture {
+  const c = document.createElement('canvas'); c.width = c.height = 32;
+  const x = c.getContext('2d')!, g = x.createRadialGradient(16, 16, 1, 16, 16, 16);
+  g.addColorStop(0, 'rgba(255,255,255,0.95)'); g.addColorStop(0.55, 'rgba(255,255,255,0.7)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32);
+  return Texture.from(c);
+}
 const MAX_CORPSES = 15, CORPSE_FADE_AT = 30, VIEW_RADIUS = 26, SHOW_RADIUS = 42;
 
 /** Owns the Graphics/puppets for zombies, corpses, crates and shot effects. Created once; sync() only moves and poses. */
@@ -25,6 +34,10 @@ export class EntityLayer {
   /** Blood specks: a fixed pool of tinted sprites reused round-robin, so a hit never allocates. */
   private blood: { s: Sprite; t: number; vx: number; vy: number }[] = [];
   private bloodN = 0;
+  /** Stains left on the ground by hits: a pool reused round-robin that fades over 30 s. */
+  private decals: { s: Sprite; t: number }[] = [];
+  private decalN = 0;
+  private blob: Texture | null = null;
   private npcs = new Map<number, { puppet: Figure; anim: Animator; lx: number; ly: number; fx: number; fy: number; tag: Text }>();
   private npcLoading = new Set<number>();
   /** Bumped by reset(): a survivor whose atlas finishes loading after a new game began must not be added to the new world. */
@@ -41,6 +54,7 @@ export class EntityLayer {
     this.npcs.clear(); this.npcLoading.clear(); this.gen++;
     this.zs.clear(); this.corpses = []; this.cs.clear();
     for (const b of this.blood) b.s.destroy(); this.blood = []; this.bloodN = 0;
+    for (const d of this.decals) d.s.destroy(); this.decals = []; this.decalN = 0;
   }
 
   sync(s: GameState, roofs: Roof[], dt: number, near: number | null, ip: Interp) {
@@ -81,7 +95,7 @@ export class EntityLayer {
         const look = zombieLook(z.id), puppet = makeInfectedFigure(look, z.id) ?? makeFigure(look), bar = new Graphics();
         bar.zIndex = 1e7; puppet.container.addChild(bar);
         this.objects.addChild(puppet.container);
-        e = { flashT: 0, puppet, anim: new Animator('zombie', look.decay === 2), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };
+        e = { flashT: 0, puppet, anim: new Animator('zombie', look.decay === 2, ((z.id * 0.6180339887) % 1)), bar, hp: -1, lx: z.x, ly: z.y, fx: z.fx || 0, fy: z.fy || 1 };
         this.zs.set(z.id, e);
       }
       if (e.hp !== z.hp) { // redraw the bar only on change
@@ -160,6 +174,10 @@ export class EntityLayer {
       b.t -= dt; b.s.x += b.vx * dt; b.s.y += b.vy * dt; b.vy += 220 * dt;
       b.s.alpha = Math.max(0, b.t / BLOOD_SECS); if (b.t <= 0) b.s.visible = false;
     }
+    for (const d of this.decals) {
+      if (d.t <= 0) continue;
+      d.t -= dt; d.s.alpha = d.t <= 0 ? 0 : Math.min(0.55, (d.t / DECAL_FADE) * 0.55); if (d.t <= 0) d.s.visible = false;
+    }
     for (const f of this.fx) { f.t -= dt; f.g.alpha = Math.max(0, f.t / 0.1); }
     this.fx = this.fx.filter((f) => (f.t > 0 ? true : (f.g.destroy(), false)));
   }
@@ -170,6 +188,7 @@ export class EntityLayer {
     for (const e of this.zs.values()) { const d = Math.hypot(e.lx - x, e.ly - y); if (d < bd) { bd = d; best = e; } }
     if (best) best.flashT = HIT_FLASH_SECS;
     const sp = worldToScreen(x, y);
+    this.stain(sp.x + (Math.random() - 0.5) * 16, sp.y + 2 + Math.random() * 6, 0.8 + Math.random() * 0.7);
     for (let i = 0; i < BLOOD_PER_HIT; i++) {
       let b = this.blood[this.bloodN % BLOOD_POOL]; this.bloodN++;
       if (!b) { const s = new Sprite(Texture.WHITE); s.tint = BLOOD_TINT; s.width = 4; s.height = 3; s.anchor.set(0.5); s.zIndex = 1e7; this.objects.addChild(s); b = { s, t: 0, vx: 0, vy: 0 }; this.blood.push(b); }
@@ -179,9 +198,17 @@ export class EntityLayer {
     }
   }
 
+  /** A dark flat stain on the ground at screen (x, y). */
+  private stain(x: number, y: number, size: number) {
+    let d = this.decals[this.decalN % DECAL_POOL]; this.decalN++;
+    if (!d) { this.blob ??= blobTexture(); const s = new Sprite(this.blob); s.anchor.set(0.5); s.tint = 0x3a0c0a; s.zIndex = -1e5; this.objects.addChild(s); d = { s, t: 0 }; this.decals.push(d); }
+    d.t = DECAL_SECS; d.s.position.set(x, y); d.s.scale.set(size, size * 0.5); d.s.rotation = (Math.random() - 0.5) * 0.4; d.s.alpha = 0.55; d.s.visible = true;
+  }
+
   tracer(x0: number, y0: number, x1: number, y1: number) {
     const a = worldToScreen(x0, y0), b = worldToScreen(x1, y1);
     const g = new Graphics().moveTo(a.x, a.y - 18).lineTo(b.x, b.y - 18).stroke({ color: 0xffe9a0, width: 2 });
+    g.circle(a.x, a.y - 18, 9).fill({ color: 0xffb040, alpha: 0.45 }); g.circle(a.x, a.y - 18, 4.5).fill(0xfff4c8); // muzzle flash
     g.zIndex = 9999; this.objects.addChild(g); this.fx.push({ g, t: 0.1 });
   }
 }
