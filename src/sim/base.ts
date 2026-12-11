@@ -138,7 +138,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   const win = windowNear(s, m);
   if (win && !doorNear(s, m)) {
     setTile(m, win.x, win.y, Tile.Floor); s.noises.push({ x: win.x + 0.5, y: win.y + 0.5, r: TUNING.windowNoise, t: 1 });
-    ev.push(msg('Window smashed (loud). You can climb through')); return true;
+    ev.push({ t: 'smash', x: win.x + 0.5, y: win.y + 0.5 }, msg('Window smashed (loud). You can climb through')); return true;
   }
   const d = doorNear(s, m);
   if (d) {

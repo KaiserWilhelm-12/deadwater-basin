@@ -161,7 +161,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     attackHeld: (on) => { input.touchAttack = on; },
     mapInfo: () => ({ img: mapImg, size: map.size, places: map.places ?? [], player: () => ({ x: s.player.x, y: s.player.y, fx: s.player.fx, fy: s.player.fy }), seen: () => s.seen ?? {}, cars: () => s.cars, attribution: map.attribution ?? '' }),
     create: (ch) => { s = createState(map, (Date.now() & 0x7fffffff) | 1, ch); applyBarricades(s, map); creating = false; toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
-    restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); store.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
+    restart: () => { creating = true; s = createState(map, (Date.now() & 0x7fffffff) | 1); cw.rebuildAll(); /* the new game put every smashed window back */ store.removeItem(SAVE_KEY); toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
   };
   const hotkeys: Record<string, () => void> = {
     e: ctl.interact, '1': () => ctl.use('canned'), '2': () => ctl.use('water'), '3': () => ctl.use('bandage'),
@@ -179,7 +179,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       else if (e.t === 'hit') sfx.hit();
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
-      else if (e.t === 'smash') { sfx.windowSmash(); }
+      else if (e.t === 'smash') { sfx.windowSmash(); cw.rebuildAt(e.x, e.y); }
       else if (e.t === 'alert') sfx.groan(Math.hypot(e.x - s.player.x, e.y - s.player.y), (e.x - s.player.x) / 12);
       if (e.t === 'loot') {
         sfx.loot();

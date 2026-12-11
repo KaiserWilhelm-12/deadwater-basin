@@ -108,6 +108,22 @@ export class ChunkWorld {
     for (let i = 0; i < want.length && i < budget; i++) this.build(want[i][0], want[i][1]);
   }
 
+  /** Redraw the chunk holding tile (x, y) after a map edit (a smashed window): walls are drawn once at build, so the picture would keep the old tile. */
+  rebuildAt(x: number, y: number) {
+    const cx = Math.floor(x / CHUNK), cy = Math.floor(y / CHUNK), c = this.chunks.get(cy * this.cpr + cx);
+    if (c) this.rebuild([c]);
+  }
+
+  /** Redraw every loaded chunk (a new game puts every map edit back). */
+  rebuildAll() { this.rebuild([...this.chunks.values()]); }
+
+  private rebuild(list: Chunk[]) {
+    const fade = new Map<string, number>(); // keep each roof's current fade so a rebuilt roof does not flash back while the player is inside
+    for (const c of list) for (const r of c.roofs) fade.set(`${r.b.x},${r.b.y}`, r.g.alpha);
+    for (const c of list) { this.drop(c.cy * this.cpr + c.cx, c); this.build(c.cx, c.cy); }
+    for (const r of this.roofs) { const a = fade.get(`${r.b.x},${r.b.y}`); if (a !== undefined) r.g.alpha = a; }
+  }
+
   private drop(k: number, c: Chunk) {
     this.chunks.delete(k);
     for (const g of [c.ground, ...c.walls, ...c.props, ...c.roofs.map((r) => r.g)]) this.boxes.delete(g);
