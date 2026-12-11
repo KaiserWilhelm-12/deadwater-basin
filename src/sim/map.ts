@@ -1,6 +1,7 @@
 export const MAP_SIZE = 64;
-export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6 }
-export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive' | 'furn' | 'rug' | 'corpse' | 'blood' | 'fence' | 'spr' | 'porch';
+/** Pave: walkable hard ground that is not road (sidewalk, plaza, parking lot, building site); its biome code says which. */
+export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6, Pave = 7 }
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive' | 'furn' | 'rug' | 'corpse' | 'blood' | 'fence' | 'spr' | 'porch' | 'signal' | 'debris' | 'weeds';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
 export interface Building {
@@ -8,6 +9,8 @@ export interface Building {
   /** Door tile on the south or east wall (older maps: the south wall, third column). */
   door?: { x: number; y: number };
   kind?: string; name?: string; id?: number;
+  /** Downtown buildings: storeys (the sim walks only the ground floor; the rest is exterior) and facade style (an index into the facade set). */
+  floors?: number; style?: number;
 }
 /** A named place for the map and the location readout. */
 export interface Place { kind: string; name: string; x: number; y: number }
@@ -33,6 +36,13 @@ export interface GameMap {
 
 export const insideBuilding = (b: Building, x: number, y: number) =>
   x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
+
+/** Deterministic hash of integers into [0, 1). Everything random in the world comes from here, so a chunk is the same whenever and in whatever order it is made. */
+export function hash(x: number, y: number, s = 0): number {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
 
 /** Smooth value noise in 0..1 (integer-lattice hash, smoothstep blend): makes marsh read as ponds, not a modular checkerboard. */
 export function vnoise(x: number, y: number): number {

@@ -73,7 +73,7 @@ export function useWorldItem(s: GameState, m: GameMap, id: 'repair' | 'kit' | 'w
   if (id === 'wallkit') {
     const tx = Math.floor(p.x + p.fx * 1.3), ty = Math.floor(p.y + p.fy * 1.3), cx = tx + 0.5, cy = ty + 0.5;
     const t = tileAt(m, cx, cy);
-    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road) return [msg('Cannot build there')];
+    if (t !== Tile.Grass && t !== Tile.Floor && t !== Tile.Road && t !== Tile.Pave) return [msg('Cannot build there')];
     if (s.barricades.some((x) => x.x === cx && x.y === cy)) return [msg('Already built here')];
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - cx) < 0.95 && Math.abs(o.y - cy) < 0.95;
     if (inBox(p)) return [msg('You are standing there. Step back')];

@@ -1,8 +1,9 @@
-import { Building, ChunkSource, GameMap, Place, Prop, PropKind, Tile, vnoise } from './map';
+import { Building, ChunkSource, GameMap, hash, Place, Prop, PropKind, Tile, vnoise } from './map';
 import { furnishing } from './furniture';
 import { OUT_SOLID, OUT_NAMES, outIdx } from './dress';
 import type { LL, RegionData, RoadClass } from './region';
-import { POI_SIZE } from './region';
+import { CITY_CORES, POI_SIZE } from './region';
+import { Downtown, DT } from './downtown';
 
 /** The playable square at one metre per tile: 5120 tiles = 5 km, sectors of 256 tiles (20 x 20), chunks of 64 tiles (80 x 80). */
 export const WORLD = 5120;
@@ -19,18 +20,15 @@ export interface Chunk {
   buildings: Building[]; own: Building[]; props: Prop[];
 }
 
-/** Deterministic hash of integers into [0, 1). Everything random in the world comes from here, so a chunk is the same whenever and in whatever order it is made. */
-export function hash(x: number, y: number, s = 0): number {
-  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 1442695041);
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
+export { hash };
 
 interface Seg { x0: number; y0: number; x1: number; y1: number; len: number; cum: number; w: number; cls: RoadClass | 'river'; vertical: boolean }
 const ROAD_W: Record<RoadClass, number> = { hwy: 14, art: 10, col: 7 };
 const PX = 80, PY = 56, OX = 5, OY = 3; // street lattice pitch and phase (tiles)
 const Z = { none: 0, urban: 1, suburb: 2, industrial: 3, forest: 4, mountain: 5, mesa: 6, park: 7, farm: 8 } as const;
 const ZONE_OF: Record<string, number> = Z;
+/** Downtown kinds with a shop window on the street (some come smashed). */
+const STOREFRONT = new Set(['shop', 'diner', 'drugstore', 'convenience']);
 
 const inPoly = (x: number, y: number, p: number[][]) => {
   let c = false;
@@ -63,6 +61,8 @@ export class RegionWorld implements ChunkSource {
   /** Chunk generation statistics (dev). */
   stats = { made: 0, ms: 0, maxMs: 0 };
   private sT = 0; private sD = 0; private sB = 0; private sTree = false;
+  /** The dense downtown grid, when the region has a city core inside it. */
+  readonly dt: Downtown | null = null;
 
   constructor(readonly data: RegionData, cap = 900) {
     this.cap = cap;
@@ -100,6 +100,20 @@ export class RegionWorld implements ChunkSource {
       }
     }
     this.places = data.places.map((p) => { const [x, y] = toT([p.lat, p.lon]); return { kind: p.kind, name: p.name, x, y }; });
+    const core = data.core ?? CITY_CORES[data.id];
+    if (core) { // downtown grid at the core, then open ground around it becomes city (dense blocks first, houses further out)
+      const [kx, ky] = toT([core.lat, core.lon]), R = core.ring / data.tileMeters;
+      if (kx > 400 && ky > 400 && kx < WORLD - 400 && ky < WORLD - 400) {
+        const dt = new Downtown(Math.round(kx), Math.round(ky));
+        (this as { dt: Downtown | null }).dt = dt;
+        for (let y = Math.max(0, Math.floor((ky - R) / COARSE)); y <= Math.min(CN - 1, Math.ceil((ky + R) / COARSE)); y++) for (let x = Math.max(0, Math.floor((kx - R) / COARSE)); x <= Math.min(CN - 1, Math.ceil((kx + R) / COARSE)); x++) {
+          const k = y * CN + x, tx = x * COARSE + 4, ty = y * COARSE + 4;
+          if (dt.has(tx, ty)) this.zone[k] = Z.urban;
+          else if (this.zone[k] === Z.none && Math.hypot(tx - kx, ty - ky) < R * (0.8 + 0.4 * vnoise(tx / 300, ty / 300))) this.zone[k] = Z.suburb;
+        }
+        this.places.push({ kind: 'district', name: core.name, x: kx, y: ky });
+      }
+    }
     // points of interest: nudge each plot off roads and water, then register its plot and building
     for (const p of data.pois) {
       const [w, h] = POI_SIZE[p.kind] ?? [24, 14], [cx, cy] = toT([p.lat, p.lon]);
@@ -153,16 +167,20 @@ export class RegionWorld implements ChunkSource {
   private kind(x: number, y: number): Tile {
     this.sD = 0; this.sTree = false; this.sB = 0;
     if (x <= 0 || y <= 0 || x >= WORLD - 1 || y >= WORLD - 1) return Tile.Wall;
-    const bk = (y >> 6) * CPR + (x >> 6);
-    // data roads win over everything (a road over water is a bridge)
+    const bk = (y >> 6) * CPR + (x >> 6), dt = this.dt, inDt = dt !== null && dt.has(x, y);
+    // data roads win over everything (a road over water is a bridge); inside downtown only highways, the grid has its own streets
     for (const s of this.roads[bk]) {
+      if (inDt && s.cls !== 'hwy') continue;
       const { d, t } = distSeg(s, x + 0.5, y + 0.5);
       if (d <= s.w / 2) { if (s.cls !== 'col' && d < 0.8 && ((s.cum + t * s.len) % 12) < 6) this.sD = s.vertical ? 2 : 1; return Tile.Road; }
     }
+    const dk = inDt && !this.plotAt(x, y) ? dt!.tile(x, y) : -1;
+    if (dk === Tile.Road && dt!.avenue) { this.sD = dt!.dash; return Tile.Road; }
     const zone = this.zoneAt(x, y);
     const wx = x + 2.2 * Math.sin(y * 0.045 + 1.3), wy = y + 2.2 * Math.cos(x * 0.038);
     for (const s of this.rivers[bk]) if (distSeg(s, wx, wy).d <= s.w / 2) return Tile.Water;
     for (const l of this.lakes[bk]) if (x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1 && inPoly(x + 0.5, y + 0.5, l.poly)) return Tile.Water;
+    if (dk >= 0) { this.sB = dt!.bio; this.sD = dt!.dash; return dk as Tile; }
     const urbanish = zone === Z.urban || zone === Z.suburb || zone === Z.industrial;
     if (urbanish && !this.plotAt(x, y) && !(zone === Z.suburb && this.field(x, y))) {
       const a = x - OX, b = y - OY, px = ((a % PX) + PX) % PX, py = ((b % PY) + PY) % PY, ia = Math.floor(a / PX), ib = Math.floor(b / PY);
@@ -251,7 +269,7 @@ export class RegionWorld implements ChunkSource {
     if (bx0 > 0 && by0 > 0 && bx0 + PX < WORLD && by0 + PY < WORLD) {
       const zone = this.zoneAt(bx0 + 40, by0 + 28), wx = ia % 4 === 0 ? 9 : 6, wy = ib % 4 === 0 ? 9 : 6;
       const tryAdd = (x0: number, y0: number, w: number, h: number, kind: string, name: string, u: number) => {
-        if (this.areaFree(x0 - 2, y0 - 2, w + 4, h + 4, 4) && !this.insideAnyPlot(x0, y0, w, h)) out!.push(this.makeBuilding(x0, y0, w, h, kind, name, u));
+        if (this.areaFree(x0 - 2, y0 - 2, w + 4, h + 4, 4) && !this.insideAnyPlot(x0, y0, w, h) && !this.dt?.overlaps(x0 - 4, y0 - 4, w + 8, h + 8)) out!.push(this.makeBuilding(x0, y0, w, h, kind, name, u));
       };
       const r = (k: number) => hash(ia, ib, k);
       if (zone === Z.suburb && !this.field(bx0 + 40, by0 + 28)) {
@@ -281,6 +299,11 @@ export class RegionWorld implements ChunkSource {
     this.lotCache.set(key, out);
     return out;
   }
+  /** Downtown footprint check: every second tile and the edges, so a narrow creek or a highway ramp cannot slip between samples. */
+  private dtFree(x0: number, y0: number, w: number, h: number): boolean {
+    for (let y = y0; y < y0 + h; y += y + 2 < y0 + h ? 2 : 1) for (let x = x0; x < x0 + w; x += x + 2 < x0 + w ? 2 : 1) { const k = this.kind(x, y); if (k === Tile.Road || k === Tile.Water || k === Tile.Wall) return false; }
+    return !this.insideAnyPlot(x0 - 1, y0 - 1, w + 2, h + 2);
+  }
   private insideAnyPlot(x: number, y: number, w: number, h: number): boolean {
     return this.plotAt(x, y) || this.plotAt(x + w, y) || this.plotAt(x, y + h) || this.plotAt(x + w, y + h) || this.plotAt(x + (w >> 1), y + (h >> 1));
   }
@@ -289,7 +312,7 @@ export class RegionWorld implements ChunkSource {
     if (hash(cx, cy, 90) > 0.16) return null;
     const x0 = cx * 192 + 20 + Math.floor(hash(cx, cy, 91) * 140), y0 = cy * 192 + 20 + Math.floor(hash(cx, cy, 92) * 140);
     const zone = this.zoneAt(x0, y0);
-    if (zone !== Z.none && zone !== Z.farm && zone !== Z.forest && zone !== Z.mountain) return null;
+    if ((zone !== Z.none && zone !== Z.farm && zone !== Z.forest && zone !== Z.mountain) || this.dt?.overlaps(x0 - 4, y0 - 4, 24, 22)) return null;
     if (!this.areaFree(x0 - 3, y0 - 3, 20, 18, 4)) return null;
     const cabin = zone === Z.forest || zone === Z.mountain;
     return this.makeBuilding(x0, y0, 14, 11, cabin ? 'cabin' : 'farm', cabin ? 'Cabin' : 'Farmhouse', hash(cx, cy, 93));
@@ -326,21 +349,31 @@ export class RegionWorld implements ChunkSource {
       for (let ia = Math.floor((x0 - OX - PX) / PX); ia <= Math.floor((x0 + CH - OX) / PX); ia++) for (const b of this.lots(ia, ib)) add(b);
     for (let ry = Math.floor((y0 - 20) / 192); ry <= Math.floor((y0 + CH) / 192); ry++) for (let rx = Math.floor((x0 - 20) / 192); rx <= Math.floor((x0 + CH) / 192); rx++) add(this.rural(rx, ry));
     for (const b of this.poiBuildings[cy * CPR + cx]) add(b);
+    const dt = this.dt;
+    if (dt?.overlaps(x0 - 40, y0 - 40, CH + 80, CH + 80)) { // downtown blocks (buildings never span more than one block)
+      const ok = (x: number, y: number, w: number, h: number) => this.dtFree(x, y, w, h), mk = (x: number, y: number, w: number, h: number, kind: string, name: string, u: number) => this.makeBuilding(x, y, w, h, kind, name, u);
+      for (let j = Math.max(0, Math.floor((y0 - dt.y0) / DT.PY) - 1); j <= Math.min(DT.NJ - 1, Math.floor((y0 + CH - dt.y0) / DT.PY)); j++)
+        for (let i = Math.max(0, Math.floor((x0 - dt.x0) / DT.PX) - 1); i <= Math.min(DT.NI - 1, Math.floor((x0 + CH - dt.x0) / DT.PX)); i++) for (const b of dt.buildings(i, j, ok, mk)) add(b);
+    }
     c.buildings.forEach((b, bi) => {
       if (b.x >= x0 && b.x < x0 + CH && b.y >= y0 && b.y < y0 + CH) c.own.push(b);
-      const big = b.w >= 28 && b.h >= 16;
+      const big = b.w >= 28 && b.h >= 16, park = b.kind === 'parking', site = b.kind === 'construction', front = STOREFRONT.has(b.kind ?? '') && b.floors !== undefined;
       for (let y = Math.max(y0, b.y - 0); y < Math.min(y0 + CH, b.y + b.h); y++)
         for (let x = Math.max(x0, b.x); x < Math.min(x0 + CH, b.x + b.w); x++) {
           const i = (y - y0) * CH + (x - x0), lx = x - b.x, ly = y - b.y;
           let t: Tile = lx === 0 || ly === 0 || lx === b.w - 1 || ly === b.h - 1 ? Tile.Wall : Tile.Floor;
-          if (t === Tile.Floor) { // interior partitions with doorways: one wall for a house, a room grid for big buildings
+          if (site) { if (t === Tile.Wall && ((ly === 0 || ly === b.h - 1) ? lx % 4 !== 0 && lx !== b.w - 1 : ly % 4 !== 0 && ly !== b.h - 1)) t = Tile.Floor; } // a bare frame: columns, open between
+          else if (park && t === Tile.Floor) { if (lx % 8 === 4 && ly === b.h >> 1) t = Tile.Obstacle; } // a garage is open inside: a row of columns
+          else if (t === Tile.Floor && !site) { // interior partitions with doorways: one wall for a house, a room grid for big buildings
             const px = big ? 16 : Math.round(b.w * 0.55), py = big ? 12 : 0;
             if (px && lx % px === 0 && lx > 0 && ly % 12 !== 5 && ly % 12 !== 6) t = Tile.Wall;
             if (py && ly % py === 0 && ly > 0 && lx % 16 !== 8 && lx % 16 !== 9) t = Tile.Wall;
           }
           if (t === Tile.Wall && lx > 0 && ly > 0 && lx < b.w - 1 && ly < b.h - 1) { /* interior partition: stays a wall */ }
-          else if (t === Tile.Wall && ((lx === 0 || lx === b.w - 1) ? ly > 1 && ly < b.h - 2 : lx > 1 && lx < b.w - 2) && hash(x * 7 + 3, y * 13 + 5) % 100 < 28 && Math.abs(x - b.door!.x) + Math.abs(y - b.door!.y) > 2) t = Tile.Window;
+          else if (t === Tile.Wall && !site && !park && ((lx === 0 || lx === b.w - 1) ? ly > 1 && ly < b.h - 2 : lx > 1 && lx < b.w - 2) && hash(x * 7 + 3, y * 13 + 5) % 100 < 28 && Math.abs(x - b.door!.x) + Math.abs(y - b.door!.y) > 2) t = Tile.Window;
           if (x === b.door!.x && y === b.door!.y) t = Tile.Floor;
+          if (park && ly === b.h - 1 && Math.abs(x - b.door!.x) <= 2) t = Tile.Floor; // the ramp in
+          if (front && t === Tile.Window && ly === b.h - 1 && hash(x, y, 391) < 0.3) { t = Tile.Floor; if (y + 1 < y0 + CH) c.props.push({ kind: 'debris', x: x + 0.5, y: y + 1.5, r: 0, v: 1 }); } // smashed shop window, glass on the sidewalk
           c.tiles[i] = t; c.bidx[i] = bi; c.biome[i] = 0; c.dash[i] = 0;
         }
       // a doorstep: clear the ground in front of the door
@@ -353,6 +386,25 @@ export class RegionWorld implements ChunkSource {
       const i = (f.y - y0) * CH + (f.x - x0); if (c.tiles[i] !== Tile.Floor) continue;
       if (!f.rug) c.tiles[i] = Tile.Obstacle;
       c.props.push({ kind: f.rug ? 'rug' : 'furn', x: f.x + 0.5, y: f.y + 0.5, r: f.r, v: f.type });
+    }
+    if (dt?.overlaps(x0 - 8, y0 - 8, CH + 16, CH + 16)) {
+      // footprint objects: their tiles inside this chunk turn solid; the prop belongs to the chunk holding its centre
+      const put = (kind: PropKind, x: number, y: number, r: number, v: number, solid: boolean, w = 1, h = 1) => {
+        if (solid) for (let yy = Math.max(y, y0); yy < Math.min(y + h, y0 + CH); yy++) for (let xx = Math.max(x, x0); xx < Math.min(x + w, x0 + CH); xx++) { const i = (yy - y0) * CH + (xx - x0); c.tiles[i] = Tile.Obstacle; c.dash[i] = 0; }
+        const px = x + w / 2, py = y + h / 2;
+        if (px >= x0 && px < x0 + CH && py >= y0 && py < y0 + CH) c.props.push({ kind, x: px, y: py, r, v });
+      };
+      for (const b of c.buildings) if (b.kind === 'parking') for (let k = 0; 3 * k + 4 < b.w - 1; k++) for (const ry of b.h >= 16 ? [1, b.h - 7] : [1]) { // cars left in the garage, nose to the walls
+        const x = b.x + 2 + 3 * k, south = ry > 1;
+        if ((south && Math.abs(x + 1 - b.door!.x) < 5) || hash(b.id!, k * 2 + (south ? 1 : 0), 390) > 0.55) continue;
+        put('car', x, b.y + ry, 1, Math.floor(hash(b.id!, k, 392) * 8), true, 2, 5);
+      }
+      const at = (x: number, y: number) => (x >= x0 && x < x0 + CH && y >= y0 && y < y0 + CH ? c.tiles[(y - y0) * CH + (x - x0)] : -1);
+      dt.dress(x0, y0, CH, at, (x, y) => this.kind(x, y), put);
+      for (const b of c.buildings) if (b.floors !== undefined) { // keep every downtown door clear of what the dressing put in front of it
+        const sx = b.door!.x - x0, sy = b.door!.y + 1 - y0;
+        if (sx >= 0 && sx < CH && sy >= 0 && sy < CH && c.tiles[sy * CH + sx] === Tile.Obstacle) c.tiles[sy * CH + sx] = Tile.Pave;
+      }
     }
     // parked cars: 5 x 2 tiles on a street edge, from a 24 x 20 slot lattice
     for (let sy = Math.floor((y0 - 4) / 20); sy <= Math.floor((y0 + CH) / 20); sy++) for (let sx = Math.floor((x0 - 6) / 24); sx <= Math.floor((x0 + CH) / 24); sx++) {
@@ -386,11 +438,15 @@ export class RegionWorld implements ChunkSource {
         if (z !== 4 && z !== 5 && hash(x, y, 9) < 0.004) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
         else if (z !== 4 && z !== 5 && hash(x, y, 10) < 0.003) c.props.push({ kind: 'litter', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
       } else if (c.tiles[i] === Tile.Road && hash(x, y, 11) < 0.0015) c.props.push({ kind: 'puddle', x: x + 0.5, y: y + 0.5, r: 0, v: pv(x, y) });
-      if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 12) < 0.0016) c.props.push({ kind: 'corpse', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 13) * 4), v: pv(x, y) });
-      else if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass) && hash(x, y, 14) < 0.004) c.props.push({ kind: 'blood', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 15) * 4), v: pv(x, y) });
+      if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass || c.tiles[i] === Tile.Pave) && hash(x, y, 12) < 0.0016) c.props.push({ kind: 'corpse', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 13) * 4), v: pv(x, y) });
+      else if ((c.tiles[i] === Tile.Road || c.tiles[i] === Tile.Grass || c.tiles[i] === Tile.Pave) && hash(x, y, 14) < 0.004) c.props.push({ kind: 'blood', x: x + 0.5, y: y + 0.5, r: Math.floor(hash(x, y, 15) * 4), v: pv(x, y) });
     }
     // drop props whose tile a building, road or lake took
-    c.props = c.props.filter((p) => { const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)]; return p.kind === 'porch' ? t === Tile.Grass || t === Tile.Road : p.kind === 'spr' ? (OUT_SOLID.has(OUT_NAMES[p.v]) ? t === Tile.Obstacle : t === Tile.Grass || t === Tile.Road) : p.kind === 'corpse' || p.kind === 'blood' ? t === Tile.Road || t === Tile.Grass : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : p.kind === 'puddle' ? t === Tile.Grass || t === Tile.Road : t === Tile.Grass; });
+    c.props = c.props.filter((p) => {
+      const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)], open = t === Tile.Grass || t === Tile.Road || t === Tile.Pave;
+      return p.kind === 'porch' ? t === Tile.Grass || t === Tile.Road : p.kind === 'spr' ? (OUT_SOLID.has(OUT_NAMES[p.v]) ? t === Tile.Obstacle : open) : p.kind === 'corpse' || p.kind === 'blood' || p.kind === 'puddle' || p.kind === 'debris' || p.kind === 'weeds' || p.kind === 'signal' ? open
+        : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : t === Tile.Grass || t === Tile.Pave;
+    });
     const d = this.diffs.get(cy * CPR + cx);
     if (d) for (const [i, t] of d) c.tiles[i] = t;
     const ms = performance.now() - t0; this.stats.made++; this.stats.ms += ms; this.stats.maxMs = Math.max(this.stats.maxMs, ms);

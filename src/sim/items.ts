@@ -91,6 +91,15 @@ export const LOOT_BY_KIND: Record<string, LootRow[]> = {
   school: [['canned', 2, 1, 2], ['water', 3, 1, 2], ['bandage', 2, 1, 2], ['rag', 2, 1, 2]],
   terminal: [['water', 3, 1, 2], ['canned', 3, 1, 2], ['rag', 2, 1, 3], ['fuel', 1, 1, 1]],
   fire: [['bandage', 4, 1, 3], ['fuel', 2, 1, 1], ['water', 3, 1, 2], ['scrap', 2, 1, 2]],
+  // downtown
+  office: [['water', 4, 1, 2], ['canned', 1.5, 1, 1], ['rag', 2, 1, 2], ['bandage', 1.2, 1, 1], ['painkillers', 1, 1, 1], ['scrap', 1.5, 1, 2], ['matches', 0.8, 1, 2]],
+  diner: [['canned', 6, 1, 3], ['water', 5, 1, 2], ['rag', 2, 1, 2], ['matches', 1.5, 1, 2], ['knife', 0.8, 1, 1]],
+  apartments: [['canned', 3, 1, 2], ['water', 3, 1, 2], ['bandage', 1.5, 1, 2], ['rag', 2, 1, 3], ['painkillers', 0.8, 1, 1], ['bat', 0.5, 1, 1], ['pistol', 0.25, 1, 1], ['ammo', 0.8, 3, 6]],
+  hotel: [['water', 4, 1, 2], ['canned', 2, 1, 2], ['rag', 3, 1, 3], ['bandage', 1, 1, 1], ['painkillers', 0.6, 1, 1]],
+  drugstore: [['bandage', 7, 1, 3], ['painkillers', 3, 1, 2], ['rag', 3, 1, 2], ['water', 2, 1, 1], ['canned', 1, 1, 1]],
+  convenience: [['canned', 7, 1, 3], ['water', 7, 1, 3], ['matches', 2, 1, 3], ['rag', 1, 1, 2], ['painkillers', 0.6, 1, 1]],
+  parking: [['fuel', 4, 1, 2], ['scrap', 3, 1, 3], ['rag', 2, 1, 2], ['water', 1, 1, 1]],
+  construction: [['planks', 6, 2, 4], ['nails', 5, 8, 20], ['scrap', 4, 1, 3], ['fuel', 1.5, 1, 1], ['crowbar', 0.6, 1, 1], ['hammer', 0.8, 1, 1]],
 };
 
 /** Crafting: data-driven. `station` is where it can be made, `skill` the skill it trains (and its minimum level). */

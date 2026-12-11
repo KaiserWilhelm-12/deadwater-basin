@@ -219,7 +219,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     if (!s.dead && moved > 0 && moved < 1) { // ignore teleports (restart/load)
       stride += moved;
       const mag = Math.min(1, Math.hypot(input.direction().x, input.direction().y));
-      if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; const tl = tileAt(map, p.x, p.y); sfx.footstep(playerNoise(mag), tl === Tile.Floor ? 'wood' : tl === Tile.Road ? 'concrete' : 'grass'); }
+      if (stride >= (mag > 0.7 ? 0.8 : 0.6)) { stride = 0; const tl = tileAt(map, p.x, p.y); sfx.footstep(playerNoise(mag), tl === Tile.Floor ? 'wood' : tl === Tile.Road || tl === Tile.Pave ? 'concrete' : 'grass'); }
     }
     // vehicle, campfire and barricade sounds: all driven from state, so they also work after a load
     if ((p.driving > 0) !== wasDriving) { wasDriving = p.driving > 0; sfx.carDoor(); }

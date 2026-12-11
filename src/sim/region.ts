@@ -18,7 +18,15 @@ export interface RegionData {
   pois: { kind: string; name: string; lat: number; lon: number }[];
   places: { kind: string; name: string; lat: number; lon: number }[];
   start: { lat: number; lon: number };
+  /** Optional city core: a dense downtown grid is laid over this point, and open ground within `ring` metres becomes city blocks. */
+  core?: CityCore;
 }
+export interface CityCore { name: string; lat: number; lon: number; ring: number }
+
+/** City cores by region id, for extracts that do not carry one (OpenStreetMap has no landuse over most of central Denver, so it would read as prairie). */
+export const CITY_CORES: Record<string, CityCore> = {
+  'front-range': { name: 'Downtown', lat: 39.749, lon: -104.9932, ring: 6000 },
+};
 
 /** Footprint (w x h tiles, one tile = about 1 m) per point-of-interest kind. Generic buildings only: no brands. */
 export const POI_SIZE: Record<string, [number, number]> = {

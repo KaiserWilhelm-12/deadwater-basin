@@ -15,6 +15,17 @@ export function buildMapImage(w: RegionWorld): HTMLCanvasElement {
   g.fillStyle = '#3a6e96'; for (const l of w.vec.lakes) { g.beginPath(); l.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.closePath(); g.fill(); }
   g.strokeStyle = '#3a6e96'; g.lineWidth = 3; for (const r of w.vec.rivers) { g.beginPath(); r.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.stroke(); }
   for (const cls of ['col', 'art', 'hwy']) for (const r of w.vec.roads) if (r.cls === cls) { g.strokeStyle = cls === 'hwy' ? '#e8d9a0' : '#c9c4b4'; g.lineWidth = cls === 'hwy' ? 3 : 1.6; g.beginPath(); r.pts.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.stroke(); }
+  const dt = w.dt;
+  if (dt) { // downtown has its own street grid: paint over the data streets inside it, keep the highways on top
+    const L = dt.lines(), X0 = dt.x0 * k, Y0 = dt.y0 * k, X1 = dt.x1 * k, Y1 = dt.y1 * k;
+    g.fillStyle = '#6d6a66'; g.fillRect(X0, Y0, X1 - X0, Y1 - Y0);
+    g.fillStyle = '#c9c4b4';
+    L.xs.forEach((x, i) => g.fillRect(x * k, Y0, Math.max(1, L.w(i) * k), Y1 - Y0));
+    L.ys.forEach((y, j) => g.fillRect(X0, y * k, X1 - X0, Math.max(1, L.w(j) * k)));
+    g.save(); g.beginPath(); g.rect(X0, Y0, X1 - X0, Y1 - Y0); g.clip(); g.strokeStyle = '#e8d9a0'; g.lineWidth = 3;
+    for (const r of w.vec.roads) if (r.cls === 'hwy') { g.beginPath(); r.pts.forEach(([x, y], i) => (i ? g.lineTo(x * k, y * k) : g.moveTo(x * k, y * k))); g.stroke(); }
+    g.restore();
+  }
   g.fillStyle = '#d96a4a'; for (const p of w.vec.pois) g.fillRect(p.x * k - 1.5, p.y * k - 1.5, 3, 3);
   return c;
 }
