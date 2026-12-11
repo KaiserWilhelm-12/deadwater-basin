@@ -1,0 +1,64 @@
+/* Pack, crafting and region map overlays. */
+.hp-pack, .hp-craft { position: absolute; pointer-events: auto; display: flex; flex-direction: column; box-shadow: var(--dw-edge), 0 8px 30px rgba(0, 0, 0, 0.55); }
+.hp-pack { left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(680px, 94vw); max-height: 78vh; }
+.hp-craft { right: calc(max(8px, env(safe-area-inset-right)) + 52px); /* clear of the status-effect column */ bottom: calc(max(10px, env(safe-area-inset-bottom)) + 108px); width: min(340px, 92vw); max-height: calc(100vh - 220px); }
+.hp-head { display: flex; align-items: center; gap: 10px; padding: 6px 8px 0; border-bottom: 1px solid var(--dw-line); background: var(--dw-panel2); }
+.hp-head .dw-tabs { border-bottom: 0; margin-bottom: -1px; }
+.hp-craft .hp-head { padding-bottom: 6px; }
+.hp-title { display: inline-flex; align-items: center; gap: 6px; font: bold var(--dw-fs-s) var(--dw-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dw-amber); }
+.hp-close { margin-left: auto; margin-bottom: 4px; gap: 6px; display: inline-flex; align-items: center; }
+.hp-body { overflow-y: auto; padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 12px; }
+.hp-body section > .dw-label { margin-bottom: 4px; }
+.hp-box { padding: 8px; border: 1px solid var(--dw-amber2); background: var(--dw-amber-bg); }
+.hp-empty, .hp-note { margin: 2px 0; color: var(--dw-muted); font-size: var(--dw-fs-s); }
+.hp-note { color: var(--dw-sage); }
+
+/* item and wound rows */
+.hp-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-bottom: 1px solid rgba(61, 68, 53, 0.45); }
+.hp-row:last-child { border-bottom: 0; }
+.hp-ib { width: 38px; height: 38px; }
+.hp-name { flex: 1; min-width: 0; font-size: var(--dw-fs-m); }
+.hp-name.cap::first-letter { text-transform: uppercase; }
+.hp-name b { color: var(--dw-amber); font-weight: bold; }
+.hp-name small { display: block; font-size: var(--dw-fs-xs); color: var(--dw-muted); text-transform: none; }
+.hp-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+
+/* weight */
+.hp-weight { display: flex; align-items: center; gap: 6px; margin-left: auto; margin-bottom: 4px; font-size: var(--dw-fs-xs); color: var(--dw-muted); white-space: nowrap; }
+.hp-weight .dw-bar { width: 80px; }
+.hp-weight.over { color: var(--dw-red); }
+.hp-weight + .hp-close { margin-left: 0; }
+
+/* body and skills */
+.hp-vitals { display: grid; grid-template-columns: auto 1fr 5ch; align-items: center; gap: 6px 10px; }
+.hp-vitals > span { display: inline-flex; align-items: center; gap: 6px; }
+.hp-vitals > b { text-align: right; font-size: var(--dw-fs-s); color: var(--dw-muted); }
+.hp-traits { display: flex; flex-wrap: wrap; gap: 5px; }
+.hp-traits .dw-tag { display: inline-flex; align-items: center; gap: 5px; }
+.hp-skills { display: grid; gap: 6px; }
+.hp-skill { display: grid; grid-template-columns: 110px 3ch 1fr; align-items: center; gap: 10px; }
+.hp-skill b { text-align: right; color: var(--dw-amber); }
+
+/* crafting */
+.hp-recipe { align-items: center; width: 100%; }
+.hp-recipe:disabled { opacity: 1; color: var(--dw-muted); }
+.hp-recipe:disabled .hp-ib { opacity: 0.55; }
+.hp-needs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.hp-need { display: inline-flex; align-items: center; gap: 3px; padding: 1px 5px 1px 2px; border: 1px dashed var(--dw-red); color: var(--dw-red); font: bold var(--dw-fs-xs) var(--dw-mono); letter-spacing: 0; text-transform: none; }
+.hp-need.ok { border-style: solid; border-color: var(--dw-line2); color: var(--dw-sage); }
+
+/* region map */
+.hp-map { position: absolute; inset: 0; background: rgba(8, 10, 7, 0.97); pointer-events: auto; }
+.hp-map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; }
+.hp-maphead { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right)); display: flex; align-items: center; gap: 10px; padding: 5px 6px 5px 10px; }
+.hp-maphead b { font: bold var(--dw-fs-m) var(--dw-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dw-amber); }
+.hp-maphead .hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dw-muted); font-size: var(--dw-fs-s); }
+.hp-legend { display: inline-flex; align-items: center; gap: 5px; color: var(--dw-muted); font-size: var(--dw-fs-xs); }
+.hp-legend i { display: inline-block; width: 8px; height: 8px; margin-left: 6px; }
+.hp-legend .you { border-radius: 50%; background: var(--dw-amber); }
+.hp-legend .car { background: #99aadd; }
+.hp-maphead .dw-btn { display: inline-flex; align-items: center; gap: 6px; }
+.hp-attrib { position: absolute; bottom: 6px; left: max(8px, env(safe-area-inset-left)); color: var(--dw-dim); font-size: var(--dw-fs-xs); }
+
+@media (pointer: coarse) { .hp-acts .dw-btn, .hp-close, .hp-maphead .dw-btn { min-height: 40px; } }
+@media (max-width: 700px) { .hp-maphead .hint { display: none; } }
