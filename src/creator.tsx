@@ -28,6 +28,9 @@ function Chips({ label, options, value, onPick }: { label: string; options: read
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{options.map((o) => <button key={o} style={{ ...btn, borderColor: o === value ? GOLD : EDGE }} onClick={() => onPick(o)}>{NAME[o] ?? o}</button>)}</div></div>;
 }
 
+/** Remove the canvas but keep Pixi's shared pools: `destroy(true)` also releases global resources, which wipes the batch pool the game's renderer still uses (new games then started on a blank world). */
+const KEEP_GLOBALS = { removeView: true };
+
 /** Live preview: a small Pixi canvas that shows the real layered sprites turning on the spot. */
 function Preview({ app, facing }: { app: Appearance; facing: number }) {
   const host = useRef<HTMLDivElement>(null), pixi = useRef<Application | null>(null), fig = useRef<Figure | null>(null), ang = useRef(facing);
@@ -36,12 +39,12 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
   useEffect(() => {
     let dead = false; const a = new Application();
     void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl' }).then(() => {
-      if (dead) { a.destroy(true); return; }
+      if (dead) { a.destroy(KEEP_GLOBALS); return; }
       pixi.current = a; host.current?.appendChild(a.canvas as HTMLCanvasElement);
       let t = 0;
       a.ticker.add((tk) => { t += tk.deltaMS / 1000; const f = fig.current; if (f) f.update({ ...NEUTRAL, t }, Math.cos(ang.current), Math.sin(ang.current)); });
     });
-    return () => { dead = true; if (pixi.current) { pixi.current.destroy(true); pixi.current = null; } fig.current = null; };
+    return () => { dead = true; if (pixi.current) { pixi.current.destroy(KEEP_GLOBALS); pixi.current = null; } fig.current = null; };
   }, []);
   useEffect(() => {
     let live = true;
