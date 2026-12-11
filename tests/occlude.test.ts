@@ -17,6 +17,12 @@ describe('tall buildings turn see-through only while they hide the player', () =
     expect(occludes(tower, 140, 90)).toBe(false); // off to the side on screen
     expect(occludes(tower, 85, 85)).toBe(false); // behind, but above the roofline
   });
+  it('hides a raised window behind it only below its roofline', () => {
+    // a window h px up at (110, 99), on the south face of a building just north of the block, shows where ground point (x - h/32, y - h/32) does
+    const at = (h: number) => occludes(tower, 110 - h / 32, 99 - h / 32, h / 32);
+    expect(at(200)).toBe(true);
+    expect(at(500)).toBe(false); // above the 396 px roof
+  });
   it('ignores one-storey buildings', () => {
     expect(occludes({ ...tower, floors: 1 }, 105, 99)).toBe(false);
     expect(occludes({ ...tower, floors: undefined }, 105, 99)).toBe(false);

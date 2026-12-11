@@ -14,14 +14,15 @@ export const wallHOf = (b?: Building | null) => (b && b.kind === 'house' && (b.i
 export const heightOf = (b: Building) => storeysH(b, wallHOf(b));
 /**
  * Does a building of two or more storeys stand between the camera and a figure at (px, py)? A face covers the figure when the
- * ground point (px + t, py + t), t in (0, H / 32], lies in its footprint; three rays cover the figure's width.
+ * ground point (px + t, py + t), t in (t0, H / 32], lies in its footprint; three rays cover the figure's width. t0 > 0 is for a point
+ * raised off the ground (a window h px up sits on screen where ground point (x - h/32, y - h/32) does, and only cover nearer than t0 = h/32 counts).
  */
-export function occludes(b: Building, px: number, py: number): boolean {
+export function occludes(b: Building, px: number, py: number, t0 = 0): boolean {
   if (!b.floors || b.floors < 2) return false;
   const T = heightOf(b) / 32;
   for (const d of [-0.2, 0, 0.2]) {
     const x = px + d, y = py - d;
-    if (Math.max(0, b.x - x, b.y - y) < Math.min(T, b.x + b.w - x, b.y + b.h - y)) return true;
+    if (Math.max(t0, b.x - x, b.y - y) < Math.min(T, b.x + b.w - x, b.y + b.h - y)) return true;
   }
   return false;
 }
@@ -85,8 +86,10 @@ function paveCol(bio: number, tx: number, ty: number, j: number): number {
 const SHOPFRONT = new Set(['shop', 'diner', 'drugstore', 'convenience']);
 const AWNING = [0x7a3a34, 0x3e5a4a, 0x384a62, 0x8a7448, 0x5a4a5a];
 
+/** Add a window glow at screen (sx, sy) for a window h px up at world (wx, wy) on building `own`, unless a building in front hides it. */
+type Glow = (wx: number, wy: number, h: number, own: Building | null, sx: number, sy: number) => void;
 /** The upper storeys over one south- or east-edge tile of a building: a textured band from the ground-floor top to the roof, a slab line, a cornice and a few lit windows. */
-function facadeBand(w: Graphics, b: Building, tx: number, ty: number, x: number, y: number, windows: Window[]) {
+function facadeBand(w: Graphics, b: Building, tx: number, ty: number, x: number, y: number, glow: Glow) {
   const H = heightOf(b), st = b.style ?? STYLE.grid, base = wallColor(b), win = STYLE_WIN[st], f = b.floors ?? 1;
   for (const face of ['L', 'R'] as const) {
     if (face === 'L' ? ty !== b.y + b.h - 1 : tx !== b.x + b.w - 1) continue;
@@ -100,7 +103,10 @@ function facadeBand(w: Graphics, b: Building, tx: number, ty: number, x: number,
       if (hv > 0.08) continue;
       const top = WALL_H + k * STOREY, u0 = face === 'L' ? win[0] / 32 : 1 - win[1] / 32, u1 = face === 'L' ? win[1] / 32 : 1 - win[0] / 32;
       w.poly(facePoly(face, x, y, u0, u1, (top - win[3]) / H, (top - win[2]) / H, H)).fill(PAL.windowLit);
-      if (hv < 0.015) { const [gx, gy] = facePt(face, x, y, (u0 + u1) / 2, (top - (win[2] + win[3]) / 2) / H, H); windows.push({ x: gx, y: gy, lit: true }); }
+      if (hv < 0.015) {
+        const um = (u0 + u1) / 2, h = top - (win[2] + win[3]) / 2, [gx, gy] = facePt(face, x, y, um, h / H, H);
+        glow(face === 'L' ? tx + um : tx + 1, face === 'L' ? ty + 1 : ty + um, h, b, gx, gy);
+      }
     }
   }
 }
@@ -140,10 +146,10 @@ export class ChunkWorld {
 
   get loaded() { return this.chunks.size; }
 
-  /** Is ground point (x, y) behind a downtown building? Its lamp light would otherwise paint the building's face, since the light layer is not occluded. */
-  private hidden(x: number, y: number) {
+  /** Is ground point (x, y) behind a downtown building (other than `own`)? Its light would otherwise paint that building, since the light layer is not occluded. */
+  private hidden(x: number, y: number, t0 = 0, own: Building | null = null) {
     const src = this.map.src;
-    return !!src?.dt?.near(x, y, 40) && src.buildingsNear(x + 16, y + 16, 17).some((b) => occludes(b, x, y));
+    return !!src?.dt?.near(x, y, 40) && src.buildingsNear(x + 16, y + 16, 17).some((b) => b.id !== own?.id && occludes(b, x, y, t0));
   }
 
   /** Hide static objects outside the view rect (world-container space). Off-screen objects otherwise cost a scene walk and vertex packing every frame. */
@@ -201,6 +207,7 @@ export class ChunkWorld {
       if (!e) { e = { g: new Graphics(), b }; e.g.zIndex = d + 1; nearWalls.set(nk, e); }
       return e.g;
     };
+    const glow: Glow = (wx, wy, h, own, sx, sy) => { if (!this.hidden(wx - h / 32, wy - h / 32, h / 32, own)) windows.push({ x: sx, y: sy, lit: true }); };
     const tx0 = cx * CHUNK, ty0 = cy * CHUNK, tx1 = Math.min(size, tx0 + CHUNK), ty1 = Math.min(size, ty0 + CHUNK);
     for (let ty = ty0; ty < ty1; ty++)
       for (let tx = tx0; tx < tx1; tx++) {
@@ -289,7 +296,8 @@ export class ChunkWorld {
           diamond(w, x, y).fill(b ? shade(cedar, 1.25) : PAL.basaltTop);
           if (b) {
             for (const [face, ex, ey] of FACES) {
-              const inn = inner(ex, ey);
+              const inn = inner(ex, ey), nt = tileAt(map, tx + ex, ty + ey);
+              if (nt === Tile.Wall || nt === Tile.Window) continue; // the face is pressed against the next wall tile: never seen, so no window (and no glow on the roof at night)
               if (door && !inn) continue;
               if (!isWin && (inn || hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62)) continue; // real windows always show a pane; the rest is sparse decoration
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
@@ -302,7 +310,7 @@ export class ChunkWorld {
               }
               if (!inn && H > WALL_H && hash2(tx * 7 + 1, ty * 11) < 0.8) { const lit2 = hash2(tx + 5, ty * 3) > 0.6; w.poly(facePoly(face, x, s.y, 0.3, 0.7, (WALL_H + 22) / H, (WALL_H + 52) / H, H)).fill(lit2 ? PAL.windowLit : PAL.window); }
               const [wx, wy] = facePt(face, x, s.y, 0.5, 0.53 * k, H);
-              if (lit && !inn) windows.push({ x: wx, y: wy, lit });
+              if (lit && !inn) glow(face === 'L' ? tx + 0.5 : tx + 1, face === 'L' ? ty + 1 : ty + 0.5, 0.53 * WALL_H, b, wx, wy);
             }
             if (shop) { // a striped canvas awning over the shop front
               const ac = AWNING[bi % AWNING.length], ox = -14, oy = 19;
@@ -317,7 +325,7 @@ export class ChunkWorld {
         }
         if (t === Tile.Wall || t === Tile.Window || t === Tile.Floor || t === Tile.Obstacle) { // upper storeys rise over the south and east edges
           const tb = buildingAtTile(map, tx, ty);
-          if (tb && tb.floors && tb.floors > 1 && (tx === tb.x + tb.w - 1 || ty === tb.y + tb.h - 1)) facadeBand(nearG(tb, tx + ty), tb, tx, ty, s.x, s.y, windows);
+          if (tb && tb.floors && tb.floors > 1 && (tx === tb.x + tb.w - 1 || ty === tb.y + tb.h - 1)) facadeBand(nearG(tb, tx + ty), tb, tx, ty, s.x, s.y, glow);
         }
       }
     const props = map.src ? map.src.propsIn(cx, cy) : this.byChunk[key] ?? [], lamps: { x: number; y: number }[] = [], puddles: Prop[] = [];
