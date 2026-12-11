@@ -269,6 +269,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     }
     const snap = (v: number) => Math.round(v * app.renderer.resolution) / app.renderer.resolution; // whole device pixels: no sub-pixel shimmer on the pixel art
     world.position.set(snap(app.screen.width / 2 - cam.x * input.zoom * carZ), snap(app.screen.height / 2 - cam.y * input.zoom * carZ));
+    { const z = input.zoom * carZ, m = 48; cw.cull(-world.x / z - m, -world.y / z - m, (app.screen.width - world.x) / z + m, (app.screen.height - world.y) / z + m); }
 
     night.clear();
     const dk = darkness(s);

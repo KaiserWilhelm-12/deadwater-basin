@@ -1,4 +1,4 @@
-import { Container, Graphics, Texture } from 'pixi.js';
+import { Container, Graphics, Rectangle, Texture } from 'pixi.js';
 import { hash2, PAL, shade } from './palette';
 import { TILE_H, TILE_W, worldToScreen } from './sim/iso';
 import { Building, buildingAtTile, GameMap, Prop, Tile, tileAt } from './sim/map';
@@ -74,6 +74,8 @@ export class ChunkWorld {
   onLoad: (key: number, c: { lamps: { x: number; y: number }[]; windows: Window[]; puddles: Prop[] }) => void = () => {};
   onUnload: (key: number) => void = () => {};
   private byChunk: Prop[][];
+  /** Box of every static chunk object (ground, walls, roofs, props) in world-container space, measured once at build so culling costs no bounds walks. */
+  private boxes = new Map<Container, Rectangle>();
 
   constructor(private map: GameMap, private tex: GroundTex = {}) {
     this.objects.sortableChildren = true;
@@ -83,6 +85,17 @@ export class ChunkWorld {
   }
 
   get loaded() { return this.chunks.size; }
+
+  /** Hide static objects outside the view rect (world-container space). Off-screen objects otherwise cost a scene walk and vertex packing every frame. */
+  cull(x0: number, y0: number, x1: number, y1: number) {
+    for (const [g, b] of this.boxes) g.renderable = b.x < x1 && b.x + b.width > x0 && b.y < y1 && b.y + b.height > y0;
+  }
+
+  private measure(g: Container) {
+    const b = g.getLocalBounds(), sx = g.scale.x, sy = g.scale.y;
+    const xa = g.x + b.minX * sx, xb = g.x + b.maxX * sx, ya = g.y + b.minY * sy, yb = g.y + b.maxY * sy;
+    this.boxes.set(g, new Rectangle(Math.min(xa, xb), Math.min(ya, yb), Math.abs(xb - xa), Math.abs(yb - ya)));
+  }
 
   /** Keep the chunks around tile (x, y) within `a` tiles loaded. `budget` chunks may be built this call (Infinity on first load). */
   update(x: number, y: number, a: number, budget = 1) {
@@ -97,6 +110,7 @@ export class ChunkWorld {
 
   private drop(k: number, c: Chunk) {
     this.chunks.delete(k);
+    for (const g of [c.ground, ...c.walls, ...c.props, ...c.roofs.map((r) => r.g)]) this.boxes.delete(g);
     c.ground.destroy(); for (const st of this.nearMap.values()) for (const w of c.walls) st.delete(w); for (const w of c.walls) w.destroy(); for (const p of c.props) p.destroy();
     for (const r of c.roofs) { r.g.destroy(); const i = this.roofs.indexOf(r); if (i >= 0) this.roofs.splice(i, 1); }
     this.onUnload(k);
@@ -230,6 +244,8 @@ export class ChunkWorld {
     for (const g of pg) this.objects.addChild(g);
     this.roofs.push(...roofs);
     this.chunks.set(key, { cx, cy, ground, walls: [...walls.values(), ...[...nearWalls.values()].map((e) => e.g)], roofs, props: pg, lamps, windows, puddles });
+    const c = this.chunks.get(key)!;
+    for (const g of [ground, ...c.walls, ...pg, ...roofs.map((r) => r.g)]) this.measure(g);
     this.onLoad(key, { lamps, windows, puddles });
   }
 }
