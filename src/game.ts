@@ -145,7 +145,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let toasts: { id: number; text: string; t: number }[] = [];
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
-  const save = () => { if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
+  const save = () => { if (creating) return; /* no character yet: a save now would skip the creator next launch */ if (s.dead) store.removeItem(SAVE_KEY); else { if (rw) s.edits = rw.exportDiffs(); store.setItem(SAVE_KEY, serialize(s)); } };
 
   const ctl: Controller = {
     toggleMute: () => sfx.setMuted(!sfx.muted),
