@@ -3,28 +3,20 @@ import type { Controller, Hud, MapInfo } from './game';
 import { canCraft } from './sim/craft';
 import { CreatorScreen } from './creator';
 import { SKILL_NAMES } from './sim/skills';
-import { ITEM_NAMES, ITEMS, ItemId, RECIPES, TUNING, WeaponId, WEAPON_IDS } from './sim/items';
+import { ITEM_NAMES, ITEMS, ItemId, RECIPES, WeaponId } from './sim/items';
+import { store } from './store';
+import './ui/theme.css';
+import './ui/hud/hud.css';
+import { InfoLine, Moodles, StatusPanel } from './ui/hud/Status';
+import { Hotbar } from './ui/hud/Hotbar';
+import { ActionBar, Prompt, touchOnly, UtilityBar } from './ui/hud/Actions';
+import { Toasts, useWarnings } from './ui/hud/Notices';
 
-const mono: CSSProperties = { font: '12px monospace', color: '#cfd8d3' };
 const btn: CSSProperties = {
   background: 'rgba(20,28,25,0.8)', color: '#e6efe9', border: '2px solid #6c8a7a', borderRadius: 12,
   font: 'bold 14px monospace', touchAction: 'none', userSelect: 'none', minHeight: 44, minWidth: 44, // iPad finger-sized targets
 };
 const SAFE = { top: 'max(8px, env(safe-area-inset-top))', right: 'max(8px, env(safe-area-inset-right))', bottom: 'max(14px, env(safe-area-inset-bottom))', left: 'max(8px, env(safe-area-inset-left))' };
-const touchOnly = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-
-function Bar({ label, v, color }: { label: string; v: number; color: string }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-      <span style={{ width: 52 }}>{label}</span>
-      <div style={{ width: 140, height: 10, background: '#1b2420', border: '1px solid #3a4a43' }}>
-        <div style={{ width: `${Math.max(0, Math.min(100, v))}%`, height: '100%', background: color }} />
-      </div>
-    </div>
-  );
-}
-
-const USABLE: [ItemId, string][] = [['canned', '1'], ['water', '2'], ['bandage', '3']];
 
 /** Zoomable, pannable regional map: terrain image, labels, the player, and only the chunks already visited are bright. */
 function RegionMap({ info, onClose }: { info: MapInfo; onClose: () => void }) {
@@ -150,83 +142,37 @@ function PackPanel({ hud, ctl, tab, setTab }: { hud: Hud; ctl: () => Controller;
   );
 }
 
-type Moodle = { id: string; glyph: string; col: string; tip: string };
-const lvlCol = (v: number, lo: number, hi: number) => (v <= lo ? '#d9483a' : v <= hi ? '#e6a23a' : '#e6d23a');
-function moodles(h: Hud): Moodle[] {
-  const o: Moodle[] = [];
-  if (h.hunger < 50) o.push({ id: 'food', glyph: 'F', col: lvlCol(h.hunger, 15, 30), tip: 'Hungry' });
-  if (h.thirst < 50) o.push({ id: 'water', glyph: 'W', col: lvlCol(h.thirst, 15, 30), tip: 'Thirsty' });
-  if (h.stamina < 0.3) o.push({ id: 'sta', glyph: 'S', col: lvlCol(h.stamina * 100, 10, 20), tip: 'Out of breath' });
-  if (h.warmth < 70) o.push({ id: 'cold', glyph: 'C', col: lvlCol(h.warmth, 30, 55), tip: 'Cold' });
-  if (h.body.wounds.some((w) => w.bleeding)) o.push({ id: 'bleed', glyph: 'B', col: '#d9483a', tip: 'Bleeding' });
-  if (h.body.infection > 0) o.push({ id: 'inf', glyph: 'I', col: '#9ac43a', tip: 'Infected' });
-  if (h.body.wounds.length) o.push({ id: 'hurt', glyph: 'H', col: '#e6a23a', tip: 'Injured' });
-  if (h.hp < 40) o.push({ id: 'hp', glyph: '!', col: '#d9483a', tip: 'Badly hurt' });
-  if (h.kg > h.cap * 0.85) o.push({ id: 'load', glyph: 'L', col: '#e6a23a', tip: 'Heavy load' });
-  return o;
-}
-const SHORT: Partial<Record<string, string>> = { canned: 'CAN', water: 'H2O', bandage: 'BAND', bat: 'BAT', pistol: 'GUN', knife: 'KNIFE', axe: 'AXE', crowbar: 'BAR', kit: 'KIT', genset: 'GEN', fuel: 'FUEL', fists: 'FIST' };
-function hotbar(h: Hud) {
-  const s: { id: string; weapon: boolean; short: string; name: string; count: number; label: string; active: boolean }[] = [];
-  for (const [id] of USABLE) s.push({ id, weapon: false, short: SHORT[id] ?? id.toUpperCase().slice(0, 5), name: ITEM_NAMES[id], count: h.inv[id] ?? 0, label: `x${h.inv[id] ?? 0}`, active: false });
-  for (const w of WEAPON_IDS) if (h.inv[w as ItemId]) s.push({ id: w, weapon: true, short: SHORT[w] ?? w.toUpperCase().slice(0, 5), name: ITEM_NAMES[w as ItemId], count: 1, label: w === 'pistol' ? `${h.inv.ammo ?? 0}` : '', active: h.weapon === w });
-  for (const id of ['kit', 'genset', 'fuel'] as const) if (h.inv[id]) s.push({ id, weapon: false, short: SHORT[id]!, name: ITEM_NAMES[id], count: h.inv[id]!, label: `x${h.inv[id]}`, active: false });
-  return s;
-}
+const FPS_KEY = 'deadwater.fps';
+
 export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
   const mins = Math.floor(hud.secs / 60);
   const [craftOpen, setCraftOpen] = useState(false);
   const [mapOpen, setMapOpen] = useState(false);
   const [packTab, setPackTab] = useState<null | 'items' | 'body' | 'skills'>(null);
+  const [showFps, setShowFps] = useState(() => store.getItem(FPS_KEY) !== '0');
+  const warnings = useWarnings(hud);
   const mapInfo = useRef<MapInfo | null>(null);
   if (mapOpen) mapInfo.current ??= ctl().mapInfo();
-  useEffect(() => { // C toggles the crafting panel on a keyboard
+  useEffect(() => { // C craft, N map, I or Tab pack, Esc closes; the rest of the keys live in game.ts
     const on = (e: KeyboardEvent) => { if (e.repeat) return; const k = e.key.toLowerCase(); if (k === 'c') setCraftOpen((o) => !o); else if (k === 'n') setMapOpen((o) => !o); else if (k === 'i') setPackTab((t) => (t ? null : 'items')); else if (k === 'tab') { e.preventDefault(); setPackTab((t) => (t ? null : 'items')); } else if (k === 'escape') { setMapOpen(false); setPackTab(null); } };
     window.addEventListener('keydown', on); return () => window.removeEventListener('keydown', on);
   }, []);
-  const night = (hud.secs % TUNING.dayLength) / TUNING.dayLength > 0.65;
+  const toggleFps = () => setShowFps((v) => { store.setItem(FPS_KEY, v ? '0' : '1'); return !v; });
   return (
-    <div style={{ ...mono, position: 'fixed', inset: 0, pointerEvents: 'none' }}>
-      <div style={{ position: 'absolute', top: SAFE.top, left: SAFE.left }}>
-        <Bar label="Health" v={hud.hp} color="#c4443a" />
-        <Bar label="Stamina" v={hud.stamina * 100} color="#8bc34a" />
-        <Bar label="Food" v={hud.hunger} color="#c79a3a" />
-        <Bar label="Water" v={hud.thirst} color="#3a8fc7" />
-        {hud.warmth < 95 && <Bar label="Warmth" v={hud.warmth} color="#c77a3a" />}
-        <div>Day {hud.day} {hud.season} {hud.sky} {hud.temp}C{hud.grid ? '' : ' | grid down'} {night ? '(night)' : '(day)'} | {mins} min | kills {hud.kills} | {hud.fps} fps</div>
-        {hud.place && <div style={{ color: '#f2e6b8' }}>{hud.place}</div>}
-        <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().toggleMute()}>Sound: {hud.muted ? 'off' : 'on'} (M)</button>
-        <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => ctl().cycleQuality()}>Quality: {hud.quality}</button>
-        <button style={{ ...btn, pointerEvents: 'auto', marginTop: 6, marginLeft: 6, padding: '3px 10px', fontSize: 13 }} onClick={() => setMapOpen(true)}>Map (N)</button>
+    <div className="hud dw">
+      <div className="hud-tl">
+        <StatusPanel hud={hud} />
+        <InfoLine hud={hud} showFps={showFps} toggleFps={toggleFps} />
+        {hud.place && <div className="hud-place">{hud.place}</div>}
       </div>
-      <div style={{ position: 'absolute', top: SAFE.top, right: SAFE.right, display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
-        {moodles(hud).map((m) => (
-          <div key={m.id} title={m.tip} style={{ width: 38, height: 38, borderRadius: 19, background: 'rgba(14,21,19,0.8)', border: `3px solid ${m.col}`, color: m.col, display: 'flex', alignItems: 'center', justifyContent: 'center', font: 'bold 15px monospace' }}>{m.glyph}</div>
-        ))}
+      <div className="hud-tr">
+        <UtilityBar hud={hud} ctl={ctl} openMap={() => setMapOpen(true)} />
+        <Moodles hud={hud} />
       </div>
-      <div style={{ position: 'absolute', left: SAFE.left, bottom: `max(34px, env(safe-area-inset-bottom))`, display: 'flex', gap: 6, pointerEvents: 'auto' }}>
-        {hotbar(hud).map((s, i) => (
-          <button key={s.id} disabled={!s.count} title={s.name} style={{ ...btn, width: 58, height: 58, padding: 2, position: 'relative', opacity: s.count ? 1 : 0.4, borderColor: s.active ? '#e6c24a' : '#6c8a7a' }}
-            onClick={() => (s.weapon ? ctl().equip(s.id as WeaponId) : ctl().use(s.id as ItemId))}>
-            <span style={{ position: 'absolute', left: 4, top: 2, font: '10px monospace', opacity: 0.7 }}>{i + 1}</span>
-            <span style={{ font: 'bold 11px monospace', lineHeight: '12px', display: 'block', marginTop: 8 }}>{s.short}</span>
-            <span style={{ position: 'absolute', right: 4, bottom: 2, font: '11px monospace' }}>{s.label}</span>
-          </button>
-        ))}
-      </div>
-      <div style={{ position: 'absolute', right: `max(24px, env(safe-area-inset-right))`, bottom: `max(28px, env(safe-area-inset-bottom))`, display: 'flex', gap: 16, alignItems: 'flex-end', pointerEvents: 'auto' }}>
-        <button style={{ ...btn, width: 64, height: 64, borderColor: packTab ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setPackTab((t) => (t ? null : 'items'))}>PACK (I)</button>
-        <button style={{ ...btn, width: 64, height: 64, borderColor: craftOpen ? '#e6c24a' : '#6c8a7a' }} onPointerDown={() => setCraftOpen((o) => !o)}>CRAFT (C)</button>
-        <button style={{ ...btn, width: 64, height: 64, borderColor: hud.sneak ? '#e6c24a' : '#6c8a7a', background: hud.sneak ? 'rgba(80,70,20,0.85)' : btn.background }} onPointerDown={() => ctl().toggleSneak()}>{hud.sneak ? 'SNEAK ON' : 'SNEAK'}</button>
-        <button style={{ ...btn, width: 84, height: 84, borderColor: hud.canLoot || hud.ctx ? '#e6c24a' : '#6c8a7a', opacity: hud.ctx === 'NEED WOOD' ? 0.5 : 1 }}
-          onPointerDown={() => ctl().interact()}>{hud.ctx ?? 'LOOT (E)'}</button>
-        <button style={{ ...btn, width: 100, height: 100, borderRadius: 50, background: 'rgba(150,40,35,0.8)' }}
-          onPointerDown={() => ctl().attackHeld(true)} onPointerUp={() => ctl().attackHeld(false)}
-          onPointerCancel={() => ctl().attackHeld(false)} onPointerLeave={() => ctl().attackHeld(false)}>ATTACK</button>
-      </div>
-      <div style={{ position: 'absolute', left: '50%', top: 80, transform: 'translateX(-50%)', textAlign: 'center', zIndex: 60, pointerEvents: 'none' }}>
-        {hud.toasts.map((t) => <div key={t.id} style={{ background: 'rgba(0,0,0,0.6)', padding: '4px 10px', marginBottom: 4, borderRadius: 6 }}>{t.text}</div>)}
-      </div>
+      <Hotbar hud={hud} ctl={ctl} />
+      <ActionBar hud={hud} ctl={ctl} pack={!!packTab} craft={craftOpen} togglePack={() => setPackTab((t) => (t ? null : 'items'))} toggleCraft={() => setCraftOpen((o) => !o)} />
+      <Prompt hud={hud} />
+      <Toasts hud={hud} warnings={warnings} />
       {craftOpen && (
         <div style={{ position: 'absolute', right: SAFE.right, bottom: 140, background: 'rgba(14,21,19,0.92)', border: '2px solid #6c8a7a', borderRadius: 12, padding: 10, pointerEvents: 'auto', minWidth: 220 }}>
           <div style={{ marginBottom: 6, fontWeight: 'bold' }}>Craft</div>
@@ -237,17 +183,15 @@ export function HudView({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
           ))}
         </div>
       )}
-      {!touchOnly && <div style={{ position: 'absolute', left: SAFE.left, bottom: 8, opacity: 0.7 }}>
-        WASD/arrows walk | Shift sprint | X sneak | M mute | Space or click attack | E loot | 1-9 hotbar | Q weapon | C craft | N map | wheel zoom
-      </div>}
+      {!touchOnly && <div className="hud-keys">WASD move · Shift sprint · X sneak · Space or click attack · E use · 1-9 hotbar · Q weapon · I pack · C craft · N map · M mute · wheel zoom</div>}
       {packTab && <PackPanel hud={hud} ctl={ctl} tab={packTab} setTab={setPackTab} />}
       {mapOpen && <RegionMap info={mapInfo.current!} onClose={() => setMapOpen(false)} />}
       {hud.creating && <CreatorScreen ctl={ctl} />}
       {hud.dead && !hud.creating && (
-        <div style={{ position: 'absolute', inset: 0, background: 'rgba(30,0,0,0.75)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, pointerEvents: 'auto', animation: 'deadfade 0.8s ease 1.2s both' }}>
-          <div style={{ font: 'bold 40px monospace', color: '#e04a3a' }}>YOU DIED</div>
-          <div style={{ font: '18px monospace' }}>Survived {hud.day > 1 ? `${hud.day - 1} day(s), ` : ''}{mins} min | {hud.kills} infected killed</div>
-          <button style={{ ...btn, padding: '12px 28px', fontSize: 18 }} onClick={() => ctl().restart()}>Restart (R)</button>
+        <div className="hud-dead">
+          <h1>You died</h1>
+          <p>Survived {hud.day > 1 ? `${hud.day - 1} day(s), ` : ''}{mins} min · {hud.kills} infected killed</p>
+          <button className="dw-btn primary" onClick={() => ctl().restart()}>Restart <span className="dw-kbd">R</span></button>
         </div>
       )}
     </div>

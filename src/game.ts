@@ -62,8 +62,7 @@ function placeName(m: GameMap, x: number, y: number): string {
   let best = '', bd = 26;
   for (const p of m.places ?? []) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p.name; } }
   const bld = buildingAtTile(m, x, y);
-  if (bld?.name) return `${sector} · ${bld.name}${best ? ` · ${best}` : ''}`;
-  return sector ? `${sector} · ${best}` : best;
+  return [sector, bld?.name, best].filter(Boolean).join(' · ');
 }
 
 export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Promise<{ app: Application; ctl: Controller }> {
