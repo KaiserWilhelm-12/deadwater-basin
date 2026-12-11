@@ -63,7 +63,7 @@ export function takeFrom(s: GameState, cid: number, id: ItemId, n = Infinity): n
   if (!c || c.looted) return 0;
   const got = Math.min(n, c.items[id] ?? 0);
   if (got <= 0) return 0;
-  addItem(s, id, got);
+  addItem(s, id, got); c.touched = true;
   const left = (c.items[id] ?? 0) - got;
   if (left > 0) c.items[id] = left; else delete c.items[id];
   if (Object.keys(c.items).length === 0) { c.looted = true; (s.looted ??= {})[c.id] = 1; }

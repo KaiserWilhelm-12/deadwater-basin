@@ -21,7 +21,7 @@ export interface Zombie {
   /** A window it is trying to break to reach the player, and how long it has been hitting it. */
   win?: Vec | null; smash?: number; stuck?: number;
 }
-export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>>; /** Index into FN when this is a piece of furniture (fridge, dresser ...) rather than a loose crate. */ f?: number }
+export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>>; /** Index into FN when this is a piece of furniture (fridge, dresser ...) rather than a loose crate. */ f?: number; /** The player took some of it: kept through far culling, since reseeding would refill it. */ touched?: boolean }
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */
 export interface Barricade { id: number; x: number; y: number; hp: number; door?: boolean; /** A wall the player built; `under` is the tile to restore when it comes down. */ wall?: boolean; under?: number }
 export interface Generator { id: number; x: number; y: number; fuel: number; on: boolean; t: number }
@@ -176,7 +176,7 @@ export function cullFar(s: GameState) {
   const p = s.player, far = (o: { x: number; y: number }) => Math.abs(o.x - p.x) > cullAt || Math.abs(o.y - p.y) > cullAt;
   const unseed = (o: { x: number; y: number }) => { delete s.seeded[Math.floor(o.y / CH) * CPR + Math.floor(o.x / CH)]; };
   s.zombies = s.zombies.filter((z) => { if (!far(z) || z.mode === 'chase') return true; unseed(z); return false; });
-  s.containers = s.containers.filter((c) => { if (!far(c)) return true; unseed(c); return false; });
+  s.containers = s.containers.filter((c) => { if (!far(c) || c.touched) return true; unseed(c); return false; });
 }
 
 /** Name, profession (starting skills and kit) and traits. */
