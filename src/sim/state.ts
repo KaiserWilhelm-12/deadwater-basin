@@ -233,7 +233,7 @@ export function createState(m: GameMap, seed: number, ch?: Character): GameState
 
 export const inAnyBuilding = (m: GameMap, x: number, y: number) => !!buildingAtTile(m, x, y);
 
-export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [] });
+export const serialize = (s: GameState): string => JSON.stringify({ ...s, noises: [] }, (k, v) => (k === 'path' ? undefined : v)); // paths are cheap to recompute and bloat every autosave
 
 /** Save migrations: MIGRATIONS[v] upgrades a version-v save object to v+1. Add one whenever SAVE_VERSION is bumped, so old saves keep loading. */
 export const MIGRATIONS: Record<number, (raw: Record<string, unknown>) => void> = {
@@ -259,7 +259,7 @@ export function loadSave(json: string | null): LoadResult {
     s.fires ??= []; s.crates ??= []; s.plots ??= []; s.cond ??= {};
     s.seeded ??= {}; s.map ??= 'town'; s.looted ??= {}; s.carsDone ??= {}; s.cullN ??= 0;
     s.barricades ??= []; s.generators ??= []; s.cars ??= [];
-    for (const z of s.zombies) z.wind ??= 0;
+    for (const z of s.zombies) { z.wind ??= 0; z.path ??= []; }
     return { state: s };
   } catch { return { state: null, backup: json }; }
 }
