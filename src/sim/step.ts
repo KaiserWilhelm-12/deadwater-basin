@@ -81,13 +81,16 @@ export function capacity(s: GameState): number {
 const weightMult = (s: GameState) => { const c = carried(s), cap = capacity(s); return c <= cap ? 1 : Math.max(0.5, 1 - ((c - cap) / cap) * 0.8); };
 
 
+/** Turn the player toward what they reach for. */
+const faceTo = (p: GameState['player'], x: number, y: number) => { const dx = x - p.x, dy = y - p.y, d = Math.hypot(dx, dy); if (d > 0.05) { p.fx = dx / d; p.fy = dy / d; } };
+
 function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
   if (s.player.driving) { interactBase(s, m, ev); return; }
   if (s.player.act) return; // busy: the progress bar has its own cancel
   const best = containerNear(s, m);
-  if (best) { startAct(s, m, { t: 'search', cid: best.id }, ev); return; }
+  if (best) { if (startAct(s, m, { t: 'search', cid: best.id }, ev)) faceTo(s.player, best.x, best.y); return; }
   const note = noteNear(m, s.player.x, s.player.y);
-  if (note) { ev.push({ t: 'note', ...noteFor(note.b), x: note.prop.x, y: note.prop.y }); return; }
+  if (note) { faceTo(s.player, note.prop.x, note.prop.y); ev.push({ t: 'note', ...noteFor(note.b), x: note.prop.x, y: note.prop.y }); return; }
   if (interactBase(s, m, ev)) return;
   if (tapAction(s, m)) startAct(s, m, { t: 'tap' }, ev); // the context button names these: DRINK, FISH, FORAGE
   else if (wildAction(s, m) === 'FISH') startAct(s, m, { t: 'fish' }, ev);

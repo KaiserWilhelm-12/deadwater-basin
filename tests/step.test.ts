@@ -187,3 +187,22 @@ describe('horde still fights', () => {
     expect(s.zombies.filter((z) => dist(z, s.player) < 1.5).length).toBeGreaterThanOrEqual(1);
   });
 });
+
+describe('reaching for things', () => {
+  it('turns to face the container it starts searching, and never searches one behind a wall', () => {
+    const s = fresh(); s.player.fx = -1; s.player.fy = 0;
+    s.containers = [{ id: 77, x: 9.5, y: 10.3, items: { canned: 1 }, looted: false } as GameState['containers'][number]];
+    step(s, map, { ...idle, interact: true });
+    expect(s.player.act?.label).toMatch(/Search/i);
+    expect(s.player.fx).toBeGreaterThan(0.6); expect(s.player.fy).toBeGreaterThan(0.4);
+    // the same container, now on the far side of a wall from where the player stands
+    let wall: [number, number] | null = null;
+    for (let y = 2; y < map.size - 2 && !wall; y++) for (let x = 2; x < map.size - 2; x++) if (!losClear(map, x + 0.5, y + 0.5, x + 1.5, y + 0.5) && map.tiles[y * map.size + x] !== 3 && map.tiles[y * map.size + x + 2] !== 3) { wall = [x, y]; break; }
+    const t = fresh(); t.player.x = wall![0] + 0.85; t.player.y = wall![1] + 0.5; // against the wall tile wall[0]+1
+    t.containers = [{ id: 78, x: wall![0] + 2.15, y: wall![1] + 0.5, items: { canned: 1 }, looted: false } as GameState['containers'][number]]; // 1.3 away: in reach, but through the wall
+    expect(Math.hypot(t.containers[0].x - t.player.x, t.containers[0].y - t.player.y)).toBeLessThan(1.4);
+    step(t, map, { ...idle, interact: true });
+    expect(t.player.act).toBeUndefined();
+  });
+});
+
