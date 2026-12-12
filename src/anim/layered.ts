@@ -2,12 +2,11 @@ import { Container, Graphics, Sprite } from 'pixi.js';
 import { Appearance, LayerRef, Sex, buildOf, layerStack } from '../sim/appearance';
 import { hash2 } from '../palette';
 import { Look, isCrawler } from './look';
-import { octant } from './driver';
 import type { PoseParams } from './pose';
 import { Puppet } from './puppet';
 import { layerScale, SHADOW } from './scale';
 import { lookOf } from '../sim/appearance';
-import { Atlas, Figure, frameName, getAtlas, loadCharAtlases, pickClip } from './sprites';
+import { Atlas, Figure, frameName, getAtlas, holdOctant, layeredGap, loadCharAtlases, pickClip } from './sprites';
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 };
 export const weaponLayerId = (a: Appearance) => `L_${a.sex}_weapon`;
@@ -22,7 +21,10 @@ export class LayeredFigure implements Figure {
   private parts: { sprite: Sprite; atlas: Atlas }[] = [];
   private held: Sprite; private weapon: Atlas | undefined;
   private oct = -1; private mv = false; private sx: number; private sy: number;
-  constructor(refs: LayerRef[], b: { girth: number; height: number }, weaponId: string | null, sex: Sex) {
+  private fallback: Puppet | null = null;
+  /** What the Blender clips lack for the current pose (drawn by the procedural rig instead), or null. */
+  gap: string | null = null;
+  constructor(refs: LayerRef[], b: { girth: number; height: number }, weaponId: string | null, sex: Sex, private look: Look) {
     const shadow = new Graphics().ellipse(0, 0, SHADOW.rx * b.girth, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 }); this.container.addChild(shadow);
     for (const l of refs) {
       const atlas = getAtlas(l.id)!, sprite = new Sprite(atlas.sheet.textures['idle_S_00']); sprite.anchor.set(ANCHOR.x, ANCHOR.y); sprite.tint = l.tint; this.container.addChild(sprite); this.parts.push({ sprite, atlas });
@@ -31,23 +33,30 @@ export class LayeredFigure implements Figure {
     const k = layerScale(sex); this.sx = k * b.girth; this.sy = k * b.height; // the shared world scale: this sex's standing height times the build
   }
   update(p: PoseParams, fx: number, fy: number) {
+    const lead = this.parts[0].atlas;
+    this.gap = layeredGap(p, (c) => (lead.len.get(c) ?? 0) > 0);
+    if (this.gap) return this.showFallback(p, fx, fy);
+    if (this.fallback?.container.visible) { this.fallback.container.visible = false; for (const { sprite } of this.parts) sprite.visible = true; }
     this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
-    const lead = this.parts[0].atlas, { clip, i } = pickClip(p, (c) => lead.len.get(c) ?? 0), want = octant(fx, fy);
-    if (this.oct < 0) this.oct = want;
-    else if (want !== this.oct) {
-      const sa = Math.atan2((fx + fy) / 2, fx - fy), d = Math.abs(Math.atan2(Math.sin(sa - this.oct * Math.PI / 4), Math.cos(sa - this.oct * Math.PI / 4)));
-      if (d > Math.PI / 8 + 0.2) this.oct = want;
-    }
+    const { clip, i } = pickClip(p, (c) => lead.len.get(c) ?? 0);
+    this.oct = holdOctant(this.oct, fx, fy);
     const { name, mirror } = frameName(clip, this.oct, i), anc = clip === 'death' ? ANCHOR_LOW : ANCHOR, sx = mirror ? -this.sx : this.sx;
     for (const { sprite, atlas } of this.parts) { sprite.texture = atlas.sheet.textures[name] ?? atlas.sheet.textures['idle_S_00']; sprite.anchor.set(anc.x, anc.y); sprite.scale.set(sx, this.sy); }
-    const w = p.weapon, ws = this.weapon?.sheet.textures, tex = !ws ? undefined : clip === 'swing' || clip === 'aim' || clip === 'fire' ? ws[name]
-      : (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? ws[`${w}_${name}`] : undefined;
+    const w = p.weapon, ws = this.weapon?.sheet.textures, tex = !ws ? undefined : (clip === 'swing' && w === 'bat') || ((clip === 'aim' || clip === 'fire') && w === 'pistol') ? ws[name]
+      : (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? ws[`${w}_${name}`] : undefined; // the weapon layer holds a bat and a pistol only
     this.held.visible = !!tex;
     if (tex) { this.held.texture = tex; this.held.anchor.set(anc.x, anc.y); this.held.scale.set(sx, this.sy); }
   }
+  /** The procedural rig, same scale and anchor, stands in while the pose has no Blender clip. */
+  private showFallback(p: PoseParams, fx: number, fy: number) {
+    if (!this.fallback) { this.fallback = new Puppet(this.look, false); this.container.addChild(this.fallback.container); }
+    for (const { sprite } of this.parts) sprite.visible = false;
+    this.held.visible = false; this.fallback.container.visible = true;
+    this.fallback.update(p, fx, fy);
+  }
   destroy() { this.container.destroy({ children: true }); }
 }
-export const makeLayered = (a: Appearance) => new LayeredFigure(layerStack(a), buildOf(a), weaponLayerId(a), a.sex);
+export const makeLayered = (a: Appearance) => new LayeredFigure(layerStack(a), buildOf(a), weaponLayerId(a), a.sex, lookOf(a));
 export function makeSurvivorFigure(a: Appearance): Figure { return layersReady(a) ? makeLayered(a) : new Puppet(lookOf(a)); }
 
 /** Infected built from the same Blender layers: a baked grey-green body (never tinted), torn clothes and matted hair, all rendered in a hunched pose. */
@@ -66,5 +75,5 @@ export const INFECTED_LAYER_IDS = (['m', 'f'] as const).flatMap((s) => ['body_in
 export function makeInfectedFigure(look: Look, id: number): Figure | null {
   if (isCrawler(id)) return null;
   const refs = infectedStack(look, infectedSex(id));
-  return refs.every((r) => !!getAtlas(r.id)) ? new LayeredFigure(refs, { girth: Math.sqrt(look.girth), height: look.height }, null, infectedSex(id)) : null;
+  return refs.every((r) => !!getAtlas(r.id)) ? new LayeredFigure(refs, { girth: Math.sqrt(look.girth), height: look.height }, null, infectedSex(id), { ...look, sex: infectedSex(id) }) : null;
 }

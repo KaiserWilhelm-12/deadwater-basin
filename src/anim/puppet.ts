@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { mix, shade } from '../palette';
 import { Look } from './look';
-import { HEAD_H, HEAD_W, Joints, pose, PoseParams, V3 } from './pose';
+import { HEAD_H, HEAD_W, Joints, pose, PoseParams, V3, WeaponKind } from './pose';
 import { ADULT_M, PX_M, PX_UP, SHADOW, STAND_M } from './scale';
 let capsuleTex: Texture | null = null, circleTex: Texture | null = null;
 
@@ -23,6 +23,7 @@ function textures() {
 }
 
 interface Pt { x: number; y: number; d: number }
+const WEAPON_TINT: Record<WeaponKind, number> = { none: 0, bat: 0x8a6a3c, crowbar: 0x3e4a58, axe: 0x7a5a34, knife: 0xb8bcc0, pistol: 0x1c1c1c };
 
 /** A character drawn from ~25 tinted sprites, posed by `pose()` and projected to 2:1 iso at the shared world scale (anim/scale.ts),
  * so it stands as tall as the layered figure it stands in for. Feet sit at the container origin. */
@@ -34,13 +35,12 @@ export class Puppet {
   /** Standing height in metres. */
   readonly heightM: number;
 
-  constructor(look: Look) {
+  constructor(look: Look, shadow = true) {
     this.look = look;
     const { capsuleTex: cap, circleTex: cir } = textures();
     this.container.sortableChildren = true;
     this.heightM = (look.sex ? STAND_M[look.sex] : ADULT_M) * look.height;
-    const shadow = new Graphics().ellipse(0, 0, SHADOW.rx * look.girth, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 });
-    shadow.zIndex = -1e6; this.container.addChild(shadow);
+    if (shadow) { const g = new Graphics().ellipse(0, 0, SHADOW.rx * look.girth, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 }); g.zIndex = -1e6; this.container.addChild(g); }
     const skin = look.decay === 0 ? look.skin : look.decay === 1 ? mix(look.skin, 0x6f8a5a, 0.4) : mix(look.skin, 0x2f3a2a, 0.65);
     this.skin = skin;
     const o = look.outfit;
@@ -131,8 +131,8 @@ export class Puppet {
     }
     const wp = this.parts.weapon;
     if (j.tip) {
-      wp.visible = true; wp.tint = p.weapon === 'pistol' ? 0x1c1c1c : 0x8a6a3c;
-      seg('weapon', P.haR, P.tip, p.weapon === 'pistol' ? 0.05 : 0.06, 3);
+      wp.visible = true; wp.tint = WEAPON_TINT[p.weapon];
+      seg('weapon', P.haR, P.tip, p.weapon === 'pistol' || p.weapon === 'knife' ? 0.045 : p.weapon === 'axe' ? 0.08 : 0.06, 3);
     } else wp.visible = false;
   }
 

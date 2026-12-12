@@ -33,6 +33,27 @@ export function pickClip(p: PoseParams, len: (c: Clip) => number): { clip: Clip;
   return { clip: 'idle', i: Math.floor(p.t * 3) % Math.max(1, len('idle')) };
 }
 
+/**
+ * Why a Blender-rendered figure cannot show this pose, or null when its clips cover it. The layered atlases hold idle, walk,
+ * a bat swing, pistol aim and fire, hit and death: anything else (an interaction, reloading, a knife, axe, crowbar or bare-hand
+ * attack, a survivor's broken arm or leg) is drawn by the procedural rig at the same scale instead of passing another clip off as it.
+ */
+export function layeredGap(p: PoseParams, has: (c: Clip) => boolean): string | null {
+  if (p.death > 0) return null;
+  if (p.act && p.actW > 0.3) return `${p.act} pose`;
+  if (p.swing >= 0 && (p.weapon !== 'bat' || !has('swing'))) return `${p.weapon === 'none' ? 'unarmed' : p.weapon} attack`;
+  if (p.kind === 'player' && p.limp) return 'hanging arm';
+  if (p.kind === 'player' && p.legHurt >= 0.6 && p.amp > 0.15) return 'limp';
+  return null;
+}
+/** Holds a rendered octant until the facing is well inside a new one (about 12 degrees past the boundary), so a facing hovering at a boundary cannot flicker. */
+export function holdOctant(held: number, fx: number, fy: number, margin = 0.2): number {
+  const want = octant(fx, fy);
+  if (held < 0 || want === held) return want;
+  const sa = Math.atan2((fx + fy) / 2, fx - fy), d = Math.abs(Math.atan2(Math.sin(sa - held * Math.PI / 4), Math.cos(sa - held * Math.PI / 4)));
+  return d > Math.PI / 8 + margin ? want : held;
+}
+
 export interface Atlas { sheet: Spritesheet; len: Map<Clip, number> }
 const atlases = new Map<string, Atlas>();
 const CLIPS: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death', 'lunge'];
@@ -63,7 +84,9 @@ export class SpriteFigure implements Figure {
   readonly container = new Container();
   private sprite: Sprite;
   private held: Sprite;
-  private oct = -1; private mv = false;
+  private oct = -1; private mv = false; private fallback: Puppet | null = null;
+  /** What this sheet's clips lack for the current pose (drawn by the procedural rig instead), or null. */
+  gap: string | null = null;
   constructor(private atlas: Atlas, private look: Look, private id: string) {
     const shadow = new Graphics().ellipse(0, 0, SHADOW.rx, SHADOW.ry).fill({ color: 0x000000, alpha: 0.35 });
     this.sprite = new Sprite(atlas.sheet.textures['idle_S_00']); this.sprite.anchor.set(ANCHOR.x, ANCHOR.y);
@@ -71,15 +94,16 @@ export class SpriteFigure implements Figure {
     this.sprite.tint = DECAY_TINT[look.decay];
   }
   update(p: PoseParams, fx: number, fy: number) {
+    this.gap = layeredGap(p, (c) => (this.atlas.len.get(c) ?? 0) > 0);
+    if (this.gap) { // no clip for this pose: the procedural rig, same scale and anchor, stands in
+      if (!this.fallback) { this.fallback = new Puppet(this.look, false); this.container.addChild(this.fallback.container); }
+      this.sprite.visible = this.held.visible = false; this.fallback.container.visible = true; this.fallback.update(p, fx, fy); return;
+    }
+    if (this.fallback?.container.visible) { this.fallback.container.visible = false; this.sprite.visible = true; }
     this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; // hysteresis: a thumb or a shove hovering at the threshold must not flicker walk/idle
     p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
     const { clip, i } = pickClip(p, (c) => this.atlas.len.get(c) ?? 0);
-    const want = octant(fx, fy);
-    if (this.oct < 0) this.oct = want;
-    else if (want !== this.oct) { // turn only once the facing is clearly inside the new octant (about 12 degrees past the boundary), so the sprite does not pop back and forth
-      const sa = Math.atan2((fx + fy) / 2, fx - fy), d = Math.abs(Math.atan2(Math.sin(sa - this.oct * Math.PI / 4), Math.cos(sa - this.oct * Math.PI / 4)));
-      if (d > Math.PI / 8 + 0.2) this.oct = want;
-    }
+    this.oct = holdOctant(this.oct, fx, fy);
     const { name, mirror } = frameName(clip, this.oct, i);
     this.sprite.texture = this.atlas.sheet.textures[name] ?? this.atlas.sheet.textures['idle_S_00'];
     const low = clip === 'death' || this.id === 'crawler'; this.sprite.anchor.set(low ? ANCHOR_LOW.x : ANCHOR.x, low ? ANCHOR_LOW.y : ANCHOR.y);
@@ -87,7 +111,7 @@ export class SpriteFigure implements Figure {
     const sy = p.kind === 'zombie' ? BASE * this.look.height : BASE, sx = p.kind === 'zombie' ? BASE * Math.sqrt(this.look.girth) : BASE;
     this.sprite.scale.set(mirror ? -sx : sx, sy);
     const layer = atlases.get(`${this.id}_w`), w = p.weapon;
-    const hand = layer && (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? layer.sheet.textures[`${w}_${name}`] : undefined; // swing/aim/fire frames already include the weapon
+    const hand = layer && (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? layer.sheet.textures[`${w}_${name}`] : undefined; // swing/aim/fire frames already include the weapon (a bat swing; other weapons fall back above)
     this.held.visible = !!hand;
     if (hand) { this.held.texture = hand; this.held.anchor.copyFrom(this.sprite.anchor); this.held.scale.copyFrom(this.sprite.scale); }
   }

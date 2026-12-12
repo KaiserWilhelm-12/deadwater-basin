@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame } from './anim/sprites';
+import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame, holdOctant } from './anim/sprites';
 import { PX_UP, TAIL_LIGHT_M } from './anim/scale';
 import { worldToScreen } from './sim/iso';
 import { shade } from './palette';
@@ -62,9 +62,7 @@ export class BaseLayer {
       const l = Math.hypot(c.fx, c.fy) || 1, hx = c.fx / l, hy = c.fy / l;
       const head = Math.atan2(hy, hx), last = (g as unknown as { _h?: number })._h;
       // 8 rendered headings: hold the current one until the car has turned well past the boundary, so a wobbling wheel cannot flicker it
-      const sa = Math.atan2((hx + hy) / 2, hx - hy), held = (g as unknown as { _o?: number })._o;
-      const off = held === undefined ? Infinity : Math.abs(((sa - held * Math.PI / 4 + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
-      const oct = off > Math.PI / 8 + 0.12 ? ((Math.round(sa / (Math.PI / 4)) % 8) + 8) % 8 : held!; (g as unknown as { _o?: number })._o = oct;
+      const oct = holdOctant((g as unknown as { _o?: number })._o ?? -1, hx, hy, 0.12); (g as unknown as { _o?: number })._o = oct;
       const cf = carFrame(c.id, hx, hy, oct);
       if (cf) { // Blender-rendered sprite, one of 8 headings
         const sp = g.getChildAt(2) as Sprite; sp.texture = cf.tex; sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = CAR_TINTS[c.id % CAR_TINTS.length]; sp.visible = true;

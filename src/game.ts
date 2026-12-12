@@ -15,7 +15,7 @@ import { capacity, carried, Command, containerNear, darkness, dayNumber, dropIte
 import { powerOn } from './sim/utilities';
 import { airTemp, precip, skyAt } from './sim/weather';
 import { crateMove, crateNear, dayOf, nearFire, SEASONS, seasonOf } from './sim/homestead';
-import { isBleeding, PART_NAMES, WOUND_DEF } from './sim/body';
+import { armHangs, isBleeding, legHurt, PART_NAMES, WOUND_DEF } from './sim/body';
 import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
 import { playerNoise } from './sim/zombie';
 import { Animator } from './anim/driver';
@@ -183,7 +183,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
   const handle = (ev: ReturnType<typeof step>) => {
     for (const e of ev) {
-      if (e.t === 'swing') { sfx.swing(); pAnim.trigger('swing'); }
+      if (e.t === 'swing') sfx.swing(); // the pose follows the sim's attack clock (anim/driver.ts swingOf)
       else if (e.t === 'hit') sfx.hit();
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
@@ -249,7 +249,11 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
 
     const sp = worldToScreen(rp.x, rp.y);
     const pm = Math.hypot(rp.x - pLX, rp.y - pLY); pLX = rp.x; pLY = rp.y;
-    const pp = pAnim.update(frameDt, { moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon === 'pistol' ? 'pistol' : 'bat', dead: s.dead });
+    const cap = capacity(s), pp = pAnim.update(frameDt, {
+      moved: pm < 1 ? pm : 0, fx: p.fx, fy: p.fy, weapon: s.weapon === 'fists' ? 'none' : s.weapon, dead: s.dead,
+      atk: p.atk ?? null, act: p.act ? { kind: p.act.kind, k: p.act.t / p.act.dur } : null,
+      carry: Math.max(0, Math.min(1, (carried(s) - cap) / cap)), legHurt: legHurt(p), armHurt: armHangs(p),
+    });
     pPuppet.update(pp, p.fx, p.fy);
     pPuppet.container.position.set(sp.x, sp.y);
     pPuppet.container.zIndex = rp.x + rp.y;

@@ -44,6 +44,14 @@ export function moveMult(p: Player): number {
   return m * (1 - Math.min(0.25, painOf(p) * 0.05));
 }
 /** Attack-speed penalty (broken arms or hands). */
+/** How badly the legs are hurt, for the limp: 1 an unsplinted fracture, 0.6 splinted, 0.3 a cut or bite, 0 sound. */
+export function legHurt(p: Player): number {
+  let h = 0;
+  for (const w of p.wounds) if (w.part === 'legs' || w.part === 'feet') h = Math.max(h, w.kind === 'fracture' ? (w.splinted ? 0.6 : 1) : w.kind === 'bruise' ? 0 : 0.3);
+  return h;
+}
+/** An unsplinted broken arm hangs. */
+export const armHangs = (p: Player) => p.wounds.some((w) => (w.part === 'arms' || w.part === 'hands') && w.kind === 'fracture' && !w.splinted);
 export function attackMult(p: Player): number {
   let m = 1;
   for (const w of p.wounds) if ((w.part === 'arms' || w.part === 'hands') && w.kind === 'fracture') m = Math.max(m, w.splinted ? 1.25 : 1.7);
