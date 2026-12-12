@@ -267,6 +267,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     pPuppet.container.position.set(sp.x, sp.y);
     pPuppet.container.zIndex = rp.x + rp.y;
     pPuppet.container.alpha = p.hurtT > 0 && Math.floor(p.hurtT * 20) % 2 === 0 ? 0.55 : 1;
+    { const w = Math.round((p.wet ?? 0) * 8) / 8, k = Math.round(255 * (1 - 0.28 * w)); pPuppet.container.tint = (k << 16) | (k << 8) | Math.min(255, k + 10); } // soaked clothes read darker (sim/weather.ts wetness), stepped so the tint rarely changes
     for (const r of roofs) { // roofs fade out while the player is inside, and a tall building turns see-through while it hides the player
       const inside = insideBuilding(r.b, p.x, p.y);
       r.behind = !inside && occludes(r.b, p.x, p.y);
