@@ -4,7 +4,7 @@ import { losClear } from '../src/sim/path';
 import { createState, deserialize, GameState, serialize, spawnZombie } from '../src/sim/state';
 import { step, StepInput } from '../src/sim/step';
 import { TUNING } from '../src/sim/items';
-import { skyAt } from '../src/sim/weather';
+import { fogAt, skyAt } from '../src/sim/weather';
 import { sightGain } from '../src/sim/zombie';
 
 const map = generateMap();
@@ -108,3 +108,26 @@ describe('infected memory in saves', () => {
     expect([z.mode, z.aware, z.sk, z.lx, z.ly, z.hs]).toEqual(['search', 0.7, 2, 9.5, 6.5, 4]);
   });
 });
+
+describe('morning fog', () => {
+  it('comes on some mornings only, burns off by midday, and is the same every run', () => {
+    const s = createState(map, 42); let foggy = 0;
+    for (let d = 0; d < 120; d++) {
+      s.time = d * TUNING.dayLength + 10; const f = fogAt(s); if (f > 0) foggy++;
+      expect(fogAt(s)).toBe(f);
+      s.time = d * TUNING.dayLength + TUNING.dayLength * 0.3; expect(fogAt(s)).toBe(0); // past the morning block
+    }
+    expect(foggy).toBeGreaterThan(5); expect(foggy).toBeLessThan(80);
+  });
+
+  it('lets a figure get much closer before the infected see it', () => {
+    const s = createState(map, 42), clearAt = createState(map, 42);
+    let day = 0; while (day < 400) { s.time = day * TUNING.dayLength + 10; if (fogAt(s) > 0.9 && skyAt(s) !== 'rain') break; day++; }
+    expect(fogAt(s)).toBeGreaterThan(0.9);
+    let cd = 0; while (cd < 400) { clearAt.time = cd * TUNING.dayLength + 10; if (fogAt(clearAt) === 0 && skyAt(clearAt) === skyAt(s)) break; cd++; }
+    for (const t of [s, clearAt]) { t.zombies = []; t.player.x = 8.5; t.player.y = 9.5; spawnZombie(t, 8.5 + 9, 9.5); }
+    const chaseIn = (t: GameState) => timeToChase(t, idle, 8);
+    expect(chaseIn(s)).toBeGreaterThan(chaseIn(clearAt));
+  });
+});
+

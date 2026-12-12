@@ -40,9 +40,11 @@ export class Atmosphere {
   private holeTex: Texture | null = null;
   private torch = 1;
   /** Render the darkness. extra: world-space lights (fires), radius in tiles. */
-  renderDark(dk: number, world: Container, px: number, py: number, extra: { x: number; y: number; r: number }[]) {
+  /** Night darkness, or fog (0..1) by day: the same quarter-resolution layer with a clear circle around the player, so fog costs no extra pass. */
+  renderDark(dk: number, world: Container, px: number, py: number, extra: { x: number; y: number; r: number }[], fog = 0) {
     const W = this.app.screen.width, H = this.app.screen.height, Q = 0.25;
-    if (dk <= 0.02) { this.darkSprite.visible = false; return; }
+    const night = Math.min(0.9, dk * 0.92), mist = fog * 0.72, foggy = mist > night;
+    if (Math.max(night, mist) <= 0.02) { this.darkSprite.visible = false; return; }
     this.darkSprite.visible = true;
     const rw = Math.max(1, Math.ceil(W * Q)), rh = Math.max(1, Math.ceil(H * Q));
     if (!this.darkRT || this.darkRT.width !== rw || this.darkRT.height !== rh) {
@@ -51,7 +53,7 @@ export class Atmosphere {
       this.holeTex = radialTexture([[0, 'rgba(255,255,255,1)'], [0.5, 'rgba(255,255,255,0.7)'], [1, 'rgba(255,255,255,0)']]);
     }
     this.darkSprite.width = W; this.darkSprite.height = H;
-    this.darkBg.clear().rect(0, 0, W, H).fill({ color: 0x03050c, alpha: Math.min(0.9, dk * 0.92) });
+    this.darkBg.clear().rect(0, 0, W, H).fill(foggy ? { color: 0xa8b0b2, alpha: mist } : { color: 0x03050c, alpha: night });
     this.darkC.scale.set(Q);
     let n = 0;
     const hole = (sx: number, sy: number, wpx: number, hpx: number) => {
@@ -62,10 +64,10 @@ export class Atmosphere {
     };
     const ws = world.scale.x, wx = world.position.x, wy = world.position.y;
     const sp = worldToScreen(px, py);
-    const tr = 7.5 * 64 * ws; // your torch: about seven tiles of sight
+    const tr = (foggy ? 12 - 4 * fog : 7.5) * 64 * ws; // your torch: about seven tiles of sight; in fog, eight to twelve
     hole(wx + sp.x * ws, wy + (sp.y - 20) * ws, tr * 2, tr);
     for (const e of extra) { const s = worldToScreen(e.x, e.y), r = e.r * 64 * ws; hole(wx + s.x * ws, wy + s.y * ws, r * 2, r); }
-    if (this.gridOn) for (const list of this.chunkGlows.values()) for (const g of list) {
+    if (this.gridOn && !foggy) for (const list of this.chunkGlows.values()) for (const g of list) { // lamp and window light opens the dark, not daytime fog
       if (!g.visible) continue;
       const big = g.scale.x > 1; // street lamp pool vs window or lamp head
       hole(wx + g.x * ws, wy + g.y * ws, 128 * g.scale.x * ws * (big ? 1.5 : 2.2), 128 * g.scale.y * ws * (big ? 1.5 : 2.2));

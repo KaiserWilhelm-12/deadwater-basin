@@ -13,7 +13,7 @@ import { inSafehouse } from './sim/base';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
 import { capacity, carried, Command, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom } from './sim/step';
 import { powerOn } from './sim/utilities';
-import { airTemp, precip, skyAt } from './sim/weather';
+import { airTemp, fogAt, precip, skyAt } from './sim/weather';
 import { crateMove, crateNear, dayOf, nearFire, SEASONS, seasonOf } from './sim/homestead';
 import { armHangs, isBleeding, legHurt, PART_NAMES, WOUND_DEF } from './sim/body';
 import { SKILL_NAMES, SKILLS, TRAITS, xpFor } from './sim/skills';
@@ -299,7 +299,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0x3a4a5a, alpha: 0.14 }); // overcast grade
     { const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, tw = ph > 0.5 && ph < 0.72 ? Math.sin((ph - 0.5) / 0.22 * Math.PI) : ph > 0.93 || ph < 0.04 ? Math.sin(((ph + (ph < 0.5 ? 1 : 0)) - 0.93) / 0.11 * Math.PI) : 0; // dusk and dawn: warm low sun
       if (tw > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xc8782a, alpha: tw * 0.16 }); }
-    atmos.renderDark(dk, world, p.x, p.y, s.fires.length ? s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })) : NO_FIRES);
+    atmos.renderDark(dk, world, p.x, p.y, s.fires.length ? s.fires.filter((f) => f.lit).map((f) => ({ x: f.x, y: f.y, r: 6 })) : NO_FIRES, fogAt(s));
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);

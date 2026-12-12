@@ -24,6 +24,14 @@ export function airTemp(s: GameState): number {
   const sky = skyAt(s);
   return BASE_C[seasonOf(s)] + daily - (sky === 'rain' ? 3 : sky === 'snow' ? 2 : sky === 'cloudy' ? 1 : 0);
 }
+/** Chance of a morning fog per season (spring, summer, autumn, winter). */
+const FOG_ODDS = [0.3, 0.08, 0.4, 0.25];
+/** Fog 0..1: some mornings start in fog (never under rain or snow) that thins out and burns off by midday. Deterministic like the sky. */
+export function fogAt(s: GameState): number {
+  const ph = (s.time % TUNING.dayLength) / TUNING.dayLength, sky = skyAt(s); // 0 = morning; the first quarter is the morning block
+  if (ph >= 0.25 || sky === 'rain' || sky === 'snow' || h32(dayOf(s), 91) >= FOG_ODDS[seasonOf(s)]) return 0;
+  return 1 - ph / 0.25 * 0.8;
+}
 /** Rain/snow intensity 0..1 for the renderer. */
 export const precip = (s: GameState): number => { const k = skyAt(s); return k === 'rain' || k === 'snow' ? 1 : k === 'cloudy' ? 0.15 : 0; };
 

@@ -12,7 +12,7 @@ import { GAIT_NOISE, gaitOf } from './gait';
 import { rand, randRange } from './rng';
 import { GameEvent, GameState, Zombie } from './state';
 import type { Vec } from './iso';
-import { precip } from './weather';
+import { fogAt, precip } from './weather';
 
 const isNight = (t: number) => { const p = (t % TUNING.dayLength) / TUNING.dayLength; return p > 0.65; };
 export const sightRange = (t: number) => (isNight(t) ? TUNING.sightNight : TUNING.sightDay);
@@ -116,7 +116,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     return;
   }
   const d = Math.hypot(p.x - z.x, p.y - z.y), wet = precip(s);
-  const range = sightRange(s.time) * keen(z.id, 1) * (1 - RAIN_DULL * wet) * (isCrawler(z.id) ? 0.7 : 1); // a crawler's eyes are near the ground
+  const range = sightRange(s.time) * keen(z.id, 1) * (1 - RAIN_DULL * wet) * (1 - 0.55 * fogAt(s)) * (isCrawler(z.id) ? 0.7 : 1); // a crawler's eyes are near the ground
   const sees = !s.dead && d <= range && losClear(m, z.x, z.y, p.x, p.y);
   z.aware = sees ? Math.min(1, (z.aware ?? 0) + sightGain(d, range, moveMag) * dt) : Math.max(0, (z.aware ?? 0) - 0.2 * dt);
 
