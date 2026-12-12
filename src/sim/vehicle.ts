@@ -6,6 +6,7 @@ import { GameMap, isBlocked, tileAt, Tile } from './map';
 import { losClear } from './path';
 import { rand } from './rng';
 import type { Car, GameEvent, GameState } from './state';
+import { skyAt } from './weather';
 
 export interface VehicleClass {
   name: string; /** Body length and width (m), axle spacing (m). */ len: number; wid: number; wheelbase: number;
@@ -96,7 +97,8 @@ function tickEngine(s: GameState, c: Car, d: DriveInput, dt: number, ev: GameEve
 export function driveTick(s: GameState, m: GameMap, c: Car, d: DriveInput, dt: number, ev: GameEvent[]) {
   const k = classOf(c), run = c.eng === 'running';
   tickEngine(s, c, d, dt, ev);
-  const power = run ? 0.45 + 0.55 * engineHp(c) / 100 : 0, surf = surface(m, c.x, c.y);
+  const power = run ? 0.45 + 0.55 * engineHp(c) / 100 : 0, surf = surface(m, c.x, c.y), sky = skyAt(s);
+  const slick = sky === 'snow' ? 0.6 : sky === 'rain' ? 0.75 : 1; // a wet or snowy road: the brakes and the steering both bite less
   const top = k.top * Math.max(0.3, power) * surf.top, revTop = k.reverse * Math.max(0.3, power);
   let v = c.speed;
   if (d.throttle > 0 && run) {
@@ -104,7 +106,7 @@ export function driveTick(s: GameState, m: GameMap, c: Car, d: DriveInput, dt: n
     else if (v < top) v = Math.min(top, v + k.accel * power * d.throttle * (1 - 0.6 * Math.max(0, v) / top) * dt); // pulls hard from rest, tapers near top speed
   }
   if (d.brake > 0) {
-    if (v > 0.3) { if (!c.braking && v > 5) ev.push(carEv(c, 'brake', v / k.top)); v = Math.max(0, v - k.brake * d.brake * dt); c.revT = 0; }
+    if (v > 0.3) { if (!c.braking && v > 5) ev.push(carEv(c, 'brake', v / k.top)); v = Math.max(0, v - k.brake * slick * d.brake * dt); c.revT = 0; }
     else if ((c.revT = (c.revT ?? 0) + dt) > 0.3 && run) v = Math.max(-revTop, v - k.accel * 0.6 * power * d.brake * dt); // stopped and still pressing: reverse
     else v = Math.max(0, v - k.brake * dt);
   } else c.revT = 0;
@@ -116,7 +118,7 @@ export function driveTick(s: GameState, m: GameMap, c: Car, d: DriveInput, dt: n
   const want = Math.max(-1, Math.min(1, d.steer)), rate = (want === 0 || Math.sign(want) !== Math.sign(c.steer ?? 0) ? 4 : 2.5) * dt;
   c.steer = (c.steer ?? 0) + Math.max(-rate, Math.min(rate, want - (c.steer ?? 0)));
   const angle = c.steer * k.steer / (1 + Math.abs(v) / 7) * (d.handbrake ? 1.35 : 1);
-  const yaw = (v * Math.tan(angle) / k.wheelbase) * surf.grip;
+  const yaw = (v * Math.tan(angle) / k.wheelbase) * surf.grip * slick;
   const h = Math.atan2(c.fy, c.fx) + yaw * dt, nfx = Math.cos(h), nfy = Math.sin(h);
   const nx = c.x + nfx * v * dt, ny = c.y + nfy * v * dt;
   if (v !== 0 || yaw !== 0) {

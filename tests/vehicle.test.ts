@@ -5,6 +5,7 @@ import { step, StepInput } from '../src/sim/step';
 import { TUNING } from '../src/sim/items';
 import { classOf, DriveInput, engineState, exitSpots, inCar, NO_DRIVE, outline, VEHICLES } from '../src/sim/vehicle';
 import { contextAction } from '../src/sim/base';
+import { skyAt } from '../src/sim/weather';
 
 /** A 64x64 car park: all road, so only the walls a test puts down get in the way. */
 const lot = (): GameMap => { const m = generateMap(); for (let y = 0; y < m.size; y++) for (let x = 0; x < m.size; x++) setTile(m, x, y, Tile.Road); return m; };
@@ -143,4 +144,17 @@ describe('vehicles', () => {
   it('a fresh game parks its starting car clear of walls', () => {
     const s = createState(generateMap(), 9); for (const c of s.cars) for (const [x, y] of outline(c)) expect(generateMap().tiles[Math.floor(y) * 64 + Math.floor(x)]).not.toBe(Tile.Wall);
   });
+
+  it('takes longer to stop on a wet road than a dry one', () => {
+    const stopping = (sky: 'clear' | 'rain') => {
+      const { m, s, c } = setup();
+      for (let d = 0; d < 300 && skyAt(s) !== sky; d++) s.time += TUNING.dayLength;
+      expect(skyAt(s)).toBe(sky);
+      getIn(s, m); drive(s, m, { throttle: 1 }, 3);
+      const x0 = c.x; halt(s, m, c);
+      return c.x - x0;
+    };
+    expect(stopping('rain')).toBeGreaterThan(stopping('clear') * 1.15);
+  });
 });
+
