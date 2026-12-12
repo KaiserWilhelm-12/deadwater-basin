@@ -185,6 +185,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     for (const e of ev) {
       if (e.t === 'swing') sfx.swing(); // the pose follows the sim's attack clock (anim/driver.ts swingOf)
       else if (e.t === 'hit') sfx.hit();
+      else if (e.t === 'whiff') sfx.swing(); // a dodged lunge: the air it cut
       else if (e.t === 'kill') sfx.kill();
       else if (e.t === 'lunge') { const z = s.zombies.find((q) => q.id === e.id); if (z) sfx.zombieAttack(Math.hypot(z.x - s.player.x, z.y - s.player.y), (z.x - s.player.x) / 12); }
       else if (e.t === 'smash') { sfx.windowSmash(); cw.rebuildAt(e.x, e.y); }

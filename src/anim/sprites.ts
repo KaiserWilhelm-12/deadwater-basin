@@ -3,7 +3,7 @@ import { octant } from './driver';
 import { Look } from './look';
 import { PoseParams } from './pose';
 import { Puppet } from './puppet';
-import { SHADOW, SPRITE_SCALE } from './scale';
+import { ADULT_M, PX_UP, SHADOW, SPRITE_SCALE } from './scale';
 
 /** Anything the entity layer can place in the world: a Blender-rendered sprite or the procedural puppet fallback. */
 export interface Figure { readonly container: Container; update(p: PoseParams, fx: number, fy: number): void; destroy(): void }
@@ -45,6 +45,11 @@ export function layeredGap(p: PoseParams, has: (c: Clip) => boolean): string | n
   if (p.kind === 'player' && p.limp) return 'hanging arm';
   if (p.kind === 'player' && p.legHurt >= 0.6 && p.amp > 0.15) return 'limp';
   return null;
+}
+/** Standing height in metres of a sheet's idle frame (its trimmed top edge, less the 2 px of soft outline), so a stand-in rig matches the sheet it replaces. */
+export function sheetHeightM(atlas: { sheet: { data: { frames: Record<string, unknown> } } }): number {
+  const f = atlas.sheet.data.frames['idle_S_00'] as { spriteSourceSize: { y: number } };
+  return ((104 - f.spriteSourceSize.y - 2) * BASE) / PX_UP;
 }
 /** Holds a rendered octant until the facing is well inside a new one (about 12 degrees past the boundary), so a facing hovering at a boundary cannot flicker. */
 export function holdOctant(held: number, fx: number, fy: number, margin = 0.2): number {
@@ -96,7 +101,7 @@ export class SpriteFigure implements Figure {
   update(p: PoseParams, fx: number, fy: number) {
     this.gap = layeredGap(p, (c) => (this.atlas.len.get(c) ?? 0) > 0);
     if (this.gap) { // no clip for this pose: the procedural rig, same scale and anchor, stands in
-      if (!this.fallback) { this.fallback = new Puppet(this.look, false); this.container.addChild(this.fallback.container); }
+      if (!this.fallback) { this.fallback = new Puppet({ ...this.look, height: sheetHeightM(this.atlas) / ADULT_M }, false); this.container.addChild(this.fallback.container); }
       this.sprite.visible = this.held.visible = false; this.fallback.container.visible = true; this.fallback.update(p, fx, fy); return;
     }
     if (this.fallback?.container.visible) { this.fallback.container.visible = false; this.sprite.visible = true; }

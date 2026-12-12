@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import CAT from '../src/data/creator.json';
 import { HEAD_H, NEUTRAL, pose } from '../src/anim/pose';
 import { layerScale, MODEL_M, PX_M, PX_UP, STAND_M } from '../src/anim/scale';
-import { CAR_SCALE } from '../src/anim/sprites';
+import { CAR_SCALE, sheetHeightM } from '../src/anim/sprites';
+import TOBIAS from '../public/chars/tobias.json';
+import PRIYA from '../public/chars/priya.json';
 import { VEHICLES } from '../src/sim/vehicle';
 import M_BODY from '../public/chars/L_m_body.json';
 import F_BODY from '../public/chars/L_f_body.json';
@@ -61,5 +63,9 @@ describe('adult proportions of the rig', () => {
   it('puts the hips a little above half height and the knees near a quarter', () => {
     expect(j.hpL.z).toBeGreaterThan(0.5); expect(j.hpL.z).toBeLessThan(0.56);
     expect(j.knL.z).toBeGreaterThan(0.25); expect(j.knL.z).toBeLessThan(0.31);
+  });
+  it('sizes the single-sheet stand-in rig to the sheet it replaces (tallest and shortest survivor, measured by alpha bbox)', () => {
+    expect(sheetHeightM({ sheet: { data: TOBIAS } })).toBeCloseTo(2.07, 1);
+    expect(sheetHeightM({ sheet: { data: PRIYA } })).toBeCloseTo(1.53, 1);
   });
 });
