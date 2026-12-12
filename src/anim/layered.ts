@@ -6,7 +6,7 @@ import type { PoseParams } from './pose';
 import { Puppet } from './puppet';
 import { layerScale, SHADOW } from './scale';
 import { lookOf } from '../sim/appearance';
-import { Atlas, Figure, frameName, getAtlas, holdOctant, layeredGap, loadCharAtlases, pickClip } from './sprites';
+import { Atlas, Figure, frameName, getAtlas, holdOctant, loadCharAtlases, pickClip } from './sprites';
 
 const ANCHOR = { x: 56 / 112, y: 104 / 128 }, ANCHOR_LOW = { x: 56 / 112, y: 74 / 128 };
 export const weaponLayerId = (a: Appearance) => `L_${a.sex}_weapon`;
@@ -34,16 +34,15 @@ export class LayeredFigure implements Figure {
   }
   update(p: PoseParams, fx: number, fy: number) {
     const lead = this.parts[0].atlas;
-    this.gap = layeredGap(p, (c) => (lead.len.get(c) ?? 0) > 0);
-    if (this.gap) return this.showFallback(p, fx, fy);
-    if (this.fallback?.container.visible) { this.fallback.container.visible = false; for (const { sprite } of this.parts) sprite.visible = true; }
     this.mv = this.mv ? p.amp > 0.08 : p.amp > 0.22; p.amp = this.mv ? Math.max(p.amp, 0.2) : Math.min(p.amp, 0.1);
-    const { clip, i } = pickClip(p, (c) => lead.len.get(c) ?? 0);
+    const { clip, i, gap } = pickClip(p, (c) => lead.len.get(c) ?? 0);
+    this.gap = gap;
+    if (gap) return this.showFallback(p, fx, fy);
+    if (this.fallback?.container.visible) { this.fallback.container.visible = false; for (const { sprite } of this.parts) sprite.visible = true; }
     this.oct = holdOctant(this.oct, fx, fy);
-    const { name, mirror } = frameName(clip, this.oct, i), anc = clip === 'death' ? ANCHOR_LOW : ANCHOR, sx = mirror ? -this.sx : this.sx;
+    const { name, mirror } = frameName(clip, this.oct, i, lead.eight), anc = clip === 'death' ? ANCHOR_LOW : ANCHOR, sx = mirror ? -this.sx : this.sx;
     for (const { sprite, atlas } of this.parts) { sprite.texture = atlas.sheet.textures[name] ?? atlas.sheet.textures['idle_S_00']; sprite.anchor.set(anc.x, anc.y); sprite.scale.set(sx, this.sy); }
-    const w = p.weapon, ws = this.weapon?.sheet.textures, tex = !ws ? undefined : (clip === 'swing' && w === 'bat') || ((clip === 'aim' || clip === 'fire') && w === 'pistol') ? ws[name]
-      : (w === 'bat' || w === 'pistol') && (clip === 'idle' || clip === 'walk' || clip === 'hit') ? ws[`${w}_${name}`] : undefined; // the weapon layer holds a bat and a pistol only
+    const tex = this.weapon?.sheet.textures[`${p.weapon}_${name}`]; // rendered only where the pose holds that weapon (put away to eat or work)
     this.held.visible = !!tex;
     if (tex) { this.held.texture = tex; this.held.anchor.set(anc.x, anc.y); this.held.scale.set(sx, this.sy); }
   }

@@ -51,8 +51,8 @@ export async function scaleSheet(host: HTMLElement) {
   wall.poly(face(0, 0.6)).fill(0x8a7f6c).poly(face(1.5, 2.4)).fill(0x8a7f6c); world.addChild(wall); wall.zIndex = -0.5;
   place(makeLayered(people[1]), wx + 33, base1 + 1);
   app.stage.addChild(text(`doorway / wall ${WALL_H} px = ${(WALL_H / PX_UP).toFixed(2)} m`, wx - 10, base1 + 20, 10));
-  const cf = carFrame(0, 1, 0);
-  if (cf) { const car = new Sprite(cf.tex); car.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); car.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); car.tint = 0x5b7fa8; car.position.set(790, base1); world.addChild(car); }
+  const tex = carFrame(0, 1, 0);
+  if (tex) { const car = new Sprite(tex); car.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); car.scale.set(CAR_SCALE); car.tint = 0x5b7fa8; car.position.set(790, base1); world.addChild(car); }
   place(makeLayered(people[4]), 860, base1 + 6);
   app.stage.addChild(text('sedan 4.6 m, roof 1.4 m', 730, base1 + 20, 10));
   for (const [name, x] of [['table_A', 960], ['chair_A', 1010], ['bed_A', 1100]] as const) { const s = propSprite(name); if (s) { s.position.set(x, base1); world.addChild(s); } }

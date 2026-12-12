@@ -62,9 +62,9 @@ export function buildProps(props: Prop[]): Graphics[] {
       box(g, 0.9, 0.9, 30, 0x405448);
       g.rect(-10, -34, 20, 4).fill(0x2a3a30);
     } else if (p.kind === 'car' && carFrame(carModel(p), ...carDir(p))) {
-      const cf = carFrame(carModel(p), ...carDir(p))!, siren = p.v === 8 || p.v === 9;
+      const tex = carFrame(carModel(p), ...carDir(p))!, siren = p.v === 8 || p.v === 9;
       g.ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 });
-      const sp = new Sprite(cf.tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE);
+      const sp = new Sprite(tex); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.scale.set(CAR_SCALE);
       sp.tint = p.v === 8 ? 0x3a4352 : p.v === 9 ? 0xe2ded4 : hash2(p.x, p.y) < 0.3 ? 0x5a4a40 : CAR_TINTS[(p.v * 3 + (p.y | 0)) % CAR_TINTS.length]; g.addChild(sp); // some are rusted wrecks; police dark blue, ambulance white
       if (siren) { // a dead light bar on the roof (a child, so it draws over the sprite)
         const bar = new Graphics(), y = p.v === 8 ? -40 : -62;

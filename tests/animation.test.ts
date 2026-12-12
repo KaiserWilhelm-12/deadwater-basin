@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { Animator, AnimInput, swingOf } from '../src/anim/driver';
 import { NEUTRAL, pose, PoseParams } from '../src/anim/pose';
-import { octant } from '../src/anim/driver';
-import { Clip, holdOctant, layeredGap } from '../src/anim/sprites';
+import { octant, sector } from '../src/anim/driver';
+import { Clip, holdOctant, holdSector, pickClip } from '../src/anim/sprites';
+import { HUMAN_CLIPS } from '../src/anim/clips';
 import { screenDirToWorld } from '../src/sim/iso';
 
 const DT = 1 / 60, still: AnimInput = { moved: 0, fx: 1, fy: 0, weapon: 'none', dead: false };
@@ -38,7 +39,7 @@ describe('timed actions blend in and out', () => {
     expect(out.actW).toBe(0); expect(out.act).toBeNull();
   });
   const at = (act: PoseParams['act']) => pose({ ...NEUTRAL, act, actW: 1, actK: 0.5 });
-  it('eating brings a hand to the mouth', () => { const j = at('mouth'), mouth = { x: j.head.x, y: j.head.y + 0.04, z: j.head.z - 0.035 }; expect(dist(j.haR, mouth)).toBeLessThan(0.15); });
+  it('eating brings a hand to the mouth', () => { const j = at('mouth'), mouth = { x: j.head.x, y: j.head.y + 0.04, z: j.head.z - 0.035 }; expect(dist(j.haR, mouth)).toBeLessThan(0.06); }); // turned in to the midline, not held beside the head
   it('kneeling work lowers the hips with the feet still on the ground', () => {
     const j = at('kneel');
     expect(j.hips.z).toBeLessThan(0.42);
@@ -89,33 +90,48 @@ describe('gait variations', () => {
   it('a heavy pack bends the walker forward', () => { expect(pose({ ...NEUTRAL, carry: 1 }).head.y).toBeGreaterThan(pose(NEUTRAL).head.y + 0.01); });
 });
 
-describe('layered figures never fake a missing clip', () => {
-  const all = (c: Clip) => c !== 'lunge';
-  it('covers idle, walking, a bat swing, pistol aim and death', () => {
-    expect(layeredGap(NEUTRAL, all)).toBeNull();
-    expect(layeredGap({ ...NEUTRAL, amp: 0.85 }, all)).toBeNull();
-    expect(layeredGap({ ...NEUTRAL, weapon: 'bat', swing: 0.4 }, all)).toBeNull();
-    expect(layeredGap({ ...NEUTRAL, weapon: 'pistol', aim: 1 }, all)).toBeNull();
-    expect(layeredGap({ ...NEUTRAL, death: 0.5, act: 'mouth', actW: 1 }, all)).toBeNull();
+describe('figures never fake a missing clip', () => {
+  const OLD: Clip[] = ['idle', 'walk', 'swing', 'aim', 'fire', 'hit', 'death']; // the clips the first layered atlases held
+  const old = (c: Clip) => (OLD.includes(c) ? 4 : 0), full = (c: Clip) => (c in HUMAN_CLIPS ? HUMAN_CLIPS[c].n : 0);
+  const gap = (p: Partial<PoseParams>, len: (c: Clip) => number) => pickClip({ ...NEUTRAL, ...p }, len).gap;
+  it('covers idle, walking, a bat swing, pistol aim and death with either atlas', () => {
+    for (const len of [old, full]) {
+      for (const p of [{}, { amp: 0.85 }, { weapon: 'bat' as const, swing: 0.4 }, { weapon: 'pistol' as const, aim: 1 }, { death: 0.5, act: 'mouth' as const, actW: 1 }]) expect(gap(p, len)).toBeNull();
+    }
   });
-  it('hands interactions, reloads and other weapons to the procedural rig', () => {
-    expect(layeredGap({ ...NEUTRAL, act: 'mouth', actW: 1 }, all)).toBe('mouth pose');
-    expect(layeredGap({ ...NEUTRAL, weapon: 'pistol', act: 'reload', actW: 1 }, all)).toBe('reload pose');
-    expect(layeredGap({ ...NEUTRAL, weapon: 'knife', swing: 0.4 }, all)).toBe('knife attack');
-    expect(layeredGap({ ...NEUTRAL, weapon: 'none', swing: 0.4 }, all)).toBe('unarmed attack');
-    expect(layeredGap({ ...NEUTRAL, weapon: 'bat', swing: 0.4 }, (c) => c !== 'swing')).toBe('bat attack');
-    expect(layeredGap({ ...NEUTRAL, limp: true }, all)).toBe('hanging arm');
-    expect(layeredGap({ ...NEUTRAL, legHurt: 1, amp: 0.85 }, all)).toBe('limp');
-    expect(layeredGap({ ...NEUTRAL, kind: 'zombie', limp: true, amp: 0.5 }, all)).toBeNull(); // decayed infected keep their Blender clips
+  const POSES: [Partial<PoseParams>, string, Clip][] = [
+    [{ act: 'mouth', actW: 1 }, 'mouth pose', 'mouth'], [{ weapon: 'pistol', act: 'reload', actW: 1 }, 'reload pose', 'reload'],
+    [{ weapon: 'knife', swing: 0.4 }, 'knife attack', 'stab'], [{ weapon: 'none', swing: 0.4 }, 'unarmed attack', 'stab'],
+    [{ weapon: 'axe', swing: 0.4 }, 'axe attack', 'chop'], [{ weapon: 'crowbar', swing: 0.4 }, 'crowbar attack', 'swing'],
+    [{ limp: true }, 'hanging arm', 'slingidle'], [{ limp: true, amp: 0.85 }, 'hanging arm', 'sling'], [{ legHurt: 1, amp: 0.85 }, 'limp', 'limp'],
+  ];
+  it('names the gap when the atlas lacks the clip, and shows the clip when it has it', () => {
+    for (const [p, why, clip] of POSES) {
+      expect(gap(p, (c) => (c === clip ? 0 : full(c))), why).toBe(why);
+      expect(pickClip({ ...NEUTRAL, ...p }, full), why).toMatchObject({ clip, gap: null });
+    }
+    expect(gap({ weapon: 'crowbar', swing: 0.4 }, old)).toBeNull(); // the crowbar swings like the bat, whose clip the old atlases had
   });
+  it('keeps decayed infected on their Blender clips', () => { expect(gap({ kind: 'zombie', limp: true, amp: 0.5 }, old)).toBeNull(); });
 });
 
 describe('eight directions without flicker', () => {
   const dir = (deg: number) => { const w = screenDirToWorld(Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)); return [w.x, w.y] as const; };
   it('maps the eight screen directions to octants', () => { for (let o = 0; o < 8; o++) expect(octant(...dir(o * 45))).toBe(o); });
+  const world = (deg: number) => [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)] as const;
   it('holds an octant while the facing wobbles across a boundary, and turns on a clear change', () => {
-    let held = holdOctant(-1, ...dir(20)); expect(held).toBe(0);
-    for (const d of [24, 21, 26, 23, 27]) { held = holdOctant(held, ...dir(d)); expect(held).toBe(0); }
-    held = holdOctant(held, ...dir(40)); expect(held).toBe(1);
+    let held = holdOctant(-1, ...world(-26)); expect(held).toBe(0); // E is rendered at world -45 degrees, SE at 0: the boundary is -22.5
+    for (const d of [-21, -24, -19, -23, -18]) { held = holdOctant(held, ...world(d)); expect(held).toBe(0); }
+    held = holdOctant(held, ...world(-5)); expect(held).toBe(1);
+  });
+  it('picks the rendered heading nearest in world angle: driving along a world axis is mid-sector, not at an edge', () => {
+    for (const d of [-15, -8, 0, 8, 15]) expect(octant(...world(d))).toBe(1); // the old screen-angle buckets flipped to E at -6 degrees
+    for (const d of [-15, 0, 15]) expect(octant(...world(90 + d))).toBe(3);
+  });
+  it('gives each of the sixteen car headings its own frame, and holds one through a wobble', () => {
+    for (let k = 0; k < 16; k++) expect(sector(...world(-45 + 22.5 * k), 16)).toBe(k);
+    let held = holdSector(-1, ...world(-45 + 10), 16, 0.06); expect(held).toBe(0);
+    held = holdSector(held, ...world(-45 + 13), 16, 0.06); expect(held).toBe(0); // past the 11.25 degree boundary, inside the margin
+    held = holdSector(held, ...world(-45 + 16), 16, 0.06); expect(held).toBe(1);
   });
 });

@@ -2,11 +2,11 @@
 Run inside Blender (blender -b -P cars.py -- <outdir>) or paste into the MCP console. Bodies are rendered light grey so the game can tint them."""
 import bpy, bmesh, math, os, sys
 from mathutils import Vector
-HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else r'C:\Deadwater\blender'
+HERE = os.path.dirname(os.path.abspath(__file__)) if '__file__' in globals() else os.getcwd()
 OUT = sys.argv[sys.argv.index('--') + 1] if '--' in sys.argv else os.path.join(HERE, 'renders_tmp', 'cars')
 os.makedirs(OUT, exist_ok=True)
 CW, CH, SS = 256, 144, 2; W, H = CW * SS, CH * SS; M = max(W, H); S = 45.255 * SS; ANCHOR = (128, 96)
-DIRS = {'S': 45, 'SE': 0, 'E': -45, 'NE': -90, 'N': -135}   # game-world heading (atan2(dy,dx)); blender yaw = -heading
+DIRS = {'%02d' % k: -45 + 22.5 * k for k in range(16)}   # sixteen game-world headings (atan2(dy,dx)) from screen east, none mirrored; blender yaw = -heading
 
 def srgb(c): return tuple(((v / 255 + 0.055) / 1.055) ** 2.4 if v / 255 > 0.04045 else v / 255 / 12.92 for v in ((c >> 16) & 255, (c >> 8) & 255, c & 255)) + (1.0,)
 def toon(name, col, steps=(0.5, 0.8, 1.0)):

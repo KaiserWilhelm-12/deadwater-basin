@@ -95,9 +95,13 @@ export class Animator {
   }
 }
 
-/** 0=E,1=SE,2=S,3=SW,4=W,5=NW,6=N,7=NE (screen octant of a world-space facing). */
-export function octant(fx: number, fy: number): number {
-  const sx = fx - fy, sy = (fx + fy) / 2; // screen direction (2:1 iso)
-  const a = Math.atan2(sy, sx);
-  return ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+/** World angle of a facing, turned so 0 is screen east (world -45 degrees): rendered heading k of n faces k * 2pi/n from there. */
+export const headingAngle = (fx: number, fy: number) => Math.atan2(fy, fx) + Math.PI / 4;
+/**
+ * The nearest of n rendered headings (sprites are rendered at evenly spaced world headings, which the 2:1 projection spaces
+ * unevenly on screen, so the choice is made in world angle). For n = 8: 0=E,1=SE,2=S,3=SW,4=W,5=NW,6=N,7=NE.
+ */
+export function sector(fx: number, fy: number, n: number): number {
+  return ((Math.round(headingAngle(fx, fy) / ((2 * Math.PI) / n)) % n) + n) % n;
 }
+export const octant = (fx: number, fy: number): number => sector(fx, fy, 8);

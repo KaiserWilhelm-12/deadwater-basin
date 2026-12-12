@@ -39,16 +39,17 @@ export const NEUTRAL: PoseParams = {
   act: null, actW: 0, actK: 0, carry: 0, legHurt: 0,
 };
 
-interface ActTarget { aL: number; aR: number; bL: number; bR: number; lean: number; crouch: number }
-/** Arm angles (0 hanging, pi/2 forward), elbow bends, lean and crouch for an interaction; `t` animates the hands. */
+interface ActTarget { aL: number; aR: number; bL: number; bR: number; lean: number; crouch: number; inL?: number; inR?: number }
+/** Arm angles (0 hanging, pi/2 forward), elbow bends, lean, crouch and how far each arm turns in toward the body's midline
+ * (radians about the vertical at the shoulder) for an interaction; `t` animates the hands. */
 function actTarget(a: ActPose, k: number, t: number): ActTarget {
   const wob = Math.sin(t * 7);
   switch (a) {
-    case 'mouth': return { aR: 0.95 + 0.1 * Math.max(0, wob), bR: 2.45, aL: 0.85, bL: 1.1, lean: 0.04, crouch: 0 }; // elbow up, hand back to the mouth in bites; the other hand holds the food
-    case 'kneel': return { aL: 0.85 + 0.12 * wob, aR: 0.95 - 0.12 * wob, bL: 0.5, bR: 0.5, lean: 0.45, crouch: 1.6 }; // a deep squat over the work, feet under the hips
-    case 'bench': return { aL: 0.55 + 0.1 * wob, aR: 0.6 - 0.12 * wob, bL: 1.0, bR: 0.95, lean: 0.18, crouch: 0 }; // hands working at waist height
-    case 'reach': return { aL: 1.35 + 0.08 * wob, aR: 1.3 - 0.08 * wob, bL: 0.25, bR: 0.25, lean: 0.22, crouch: 0.15 };
-    case 'reload': return { aL: 0.45, aR: 0.5, bL: 1.25 + 0.2 * Math.sin(k * Math.PI * 3), bR: 1.15, lean: 0.05, crouch: 0 }; // pistol held in front of the chest: magazine out, in, slide
+    case 'mouth': return { aR: 0.95 + 0.1 * Math.max(0, wob), bR: 2.45, aL: 0.85, bL: 1.1, lean: 0.04, crouch: 0, inR: 0.95, inL: 0.55 }; // hand brought in to the mouth in bites; the other holds the food in front
+    case 'kneel': return { aL: 0.85 + 0.12 * wob, aR: 0.95 - 0.12 * wob, bL: 0.5, bR: 0.5, lean: 0.45, crouch: 1.6, inL: 0.25, inR: 0.25 }; // a deep squat over the work, feet under the hips
+    case 'bench': return { aL: 0.55 + 0.1 * wob, aR: 0.6 - 0.12 * wob, bL: 1.0, bR: 0.95, lean: 0.18, crouch: 0, inL: 0.35, inR: 0.35 }; // hands working together at waist height
+    case 'reach': return { aL: 1.35 + 0.08 * wob, aR: 1.3 - 0.08 * wob, bL: 0.25, bR: 0.25, lean: 0.22, crouch: 0.15, inL: 0.15, inR: 0.15 };
+    case 'reload': return { aL: 0.45, aR: 0.5, bL: 1.25 + 0.2 * Math.sin(k * Math.PI * 3), bR: 1.15, lean: 0.05, crouch: 0, inL: 0.7, inR: 0.6 }; // both hands meet on the pistol in front of the chest: magazine out, in, slide
     case 'enter': { const u = Math.sin(Math.PI * k); return { aR: 1.25, bR: 0.2, aL: 0.4, bL: 0.4, lean: 0.25 * u, crouch: 0.4 * u }; } // reach for the door, duck in
   }
 }
@@ -66,7 +67,10 @@ const add = (a: V3, x: number, y: number, z: number): V3 => ({ x: a.x + x, y: a.
 /** Limb segment in the forward/up plane; angle 0 = hanging down, +pi/2 = pointing forward. */
 const seg = (o: V3, ang: number, len: number): V3 => add(o, 0, Math.sin(ang) * len, -Math.cos(ang) * len);
 
-export function pose(p: PoseParams): Joints {
+/** Joint angles of a pose (0 = limb hanging, +pi/2 = pointing forward), lean, crouch and hip height: the stage the
+ * Blender renderer reads too (blender/pose_frames.mjs), so the rendered clips and this rig move the same way. */
+export interface Angles { legL: number; legR: number; bendL: number; bendR: number; armL: number; armR: number; elbL: number; elbR: number; inL: number; inR: number; lean: number; crouch: number; hipZ: number; held: boolean }
+export function angles(p: PoseParams): Angles {
   const zombie = p.kind === 'zombie';
   const s = Math.sin(p.phase), c = Math.cos(p.phase);
   const amp = p.amp * (1 - p.death);
@@ -127,21 +131,37 @@ export function pose(p: PoseParams): Joints {
   if (p.limp && (zombie || p.swing < 0)) { armR = 0.1; bendR2 = 0.2; } // a broken arm hangs, except to swing
   if (act) { armL = lerp(armL, act.aL, aw); armR = lerp(armR, act.aR, aw); bendL2 = lerp(bendL2, act.bL, aw); bendR2 = lerp(bendR2, act.bR, aw); lean = lerp(lean, act.lean, aw); }
   if (p.death > 0) { armL = lerp(armL, 0.05, p.death); armR = lerp(armR, 0.05, p.death); lean = lerp(lean, 0, p.death); }
+  const held = p.weapon !== 'none' && !(act && aw > 0.5 && p.act !== 'reload'); // weapon put away for hands-on work
+  return { legL, legR, bendL, bendR, armL, armR, elbL: bendL2, elbR: bendR2, inL: (act?.inL ?? 0) * aw, inR: (act?.inR ?? 0) * aw, lean, crouch, hipZ, held };
+}
+
+export function pose(p: PoseParams): Joints {
+  const zombie = p.kind === 'zombie';
+  const { legL, legR, bendL, bendR, armL, armR, elbL: bendL2, elbR: bendR2, inL, inR, lean, crouch, hipZ, held } = angles(p);
+  const hipOff = (side: number): V3 => ({ x: side * HIP, y: 0, z: 0 });
+  const footRel = (side: number, ang: number, bend: number) => {
+    const o = hipOff(side), k = seg(o, ang, THIGH), f = seg(k, ang - bend, SHIN);
+    return { k, f };
+  };
+  const lL = footRel(-1, legL, bendL), lR = footRel(1, legR, bendR);
 
   const hips: V3 = { x: 0, y: 0, z: hipZ };
   const chest = add(hips, 0, lean * 0.14 - p.flinch * 0.08, 0.31 - lean * 0.04 - crouch * 0.04 + 0.004 * Math.sin(p.t * 2.2));
   const neck = add(chest, 0, lean * 0.06, 0.05);
   const head = add(neck, zombie ? 0.03 : 0, 0.015 + lean * 0.04 - p.flinch * 0.06, 0.045); // centre 0.935: crown at 1, chin at 0.87
   const shL = add(chest, -SHOULDER, 0, -0.02), shR = add(chest, SHOULDER, 0, -0.02);
-  const elL = seg(shL, armL, UPPER), elR = seg(shR, armR, UPPER);
-  const haL = seg(elL, armL + bendL2, FORE), haR = seg(elR, armR + bendR2, FORE);
+  // each arm swings in the forward/up plane, then turns in about the vertical at its shoulder (the right arm toward -x)
+  const turn = (sh: V3, v: V3, a: number): V3 => { const dx = v.x - sh.x, dy = v.y - sh.y, c = Math.cos(a), s2 = Math.sin(a); return { x: sh.x + dx * c - dy * s2, y: sh.y + dx * s2 + dy * c, z: v.z }; };
+  const e0L = seg(shL, armL, UPPER), e0R = seg(shR, armR, UPPER);
+  const elL = turn(shL, e0L, -inL), elR = turn(shR, e0R, inR);
+  const haL = turn(shL, seg(e0L, armL + bendL2, FORE), -inL), haR = turn(shR, seg(e0R, armR + bendR2, FORE), inR);
   const hpL = add(hips, -HIP, 0, 0), hpR = add(hips, HIP, 0, 0);
   const abs = (v: V3, h: V3): V3 => ({ x: v.x + h.x, y: v.y + h.y, z: v.z + hipZ });
   const kL = abs(lL.k, { x: 0, y: 0, z: 0 }), kR = abs(lR.k, { x: 0, y: 0, z: 0 });
   const fL = abs(lL.f, { x: 0, y: 0, z: 0 }), fR = abs(lR.f, { x: 0, y: 0, z: 0 });
 
   let tip: V3 | null = null;
-  if (p.weapon !== 'none' && !(act && aw > 0.5 && p.act !== 'reload')) { // weapon put away for hands-on work
+  if (held && p.weapon !== 'none') { // the check narrows the type for WEAPON_LEN
     const d = { x: haR.x - elR.x, y: haR.y - elR.y, z: haR.z - elR.z }, l = Math.hypot(d.x, d.y, d.z) || 1;
     const len = WEAPON_LEN[p.weapon];
     tip = { x: haR.x + (d.x / l) * len, y: haR.y + (d.y / l) * len, z: haR.z + (d.z / l) * len };

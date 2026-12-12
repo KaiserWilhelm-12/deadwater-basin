@@ -12,3 +12,5 @@ blender/renders_tmp/
 dist/
 .dw-preview.log
 dist-artifact/
+blender/pose_frames.json
+blender/layers_tmp/

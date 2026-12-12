@@ -19,8 +19,7 @@ for ld in sorted(d for d in glob.glob(os.path.join(root, '*')) if os.path.isdir(
     for n, c, bb in sorted(crops, key=lambda t: (-t[1].height, t[0])):
         if x + c.width + PAD > AW: x, y, rowh = 0, y + rowh + PAD, 0
         place.append((n, c, bb, x, y)); x += c.width + PAD; rowh = max(rowh, c.height)
-    ah = 1
-    while ah < y + rowh + PAD: ah *= 2
+    ah = (y + rowh + PAD + 3) // 4 * 4   # WebGL2 takes any size: a power-of-two height would waste up to half the texture memory
     atlas = Image.new('RGBA', (AW, ah), (0, 0, 0, 0)); frames = {}
     for n, c, bb, px, py in place:
         atlas.paste(c, (px, py)); frames[n] = {'frame': {'x': px, 'y': py, 'w': c.width, 'h': c.height}, 'trimmed': True, 'sourceSize': {'w': CW, 'h': CH}, 'spriteSourceSize': {'x': bb[0], 'y': bb[1], 'w': c.width, 'h': c.height}}

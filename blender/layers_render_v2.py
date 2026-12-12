@@ -216,21 +216,21 @@ bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
 me = bpy.data.meshes.new('skirt'); bm.to_mesh(me); bm.free(); objs['pants_skirt'] = new_obj('skirt', me); kinds['pants_skirt'] = 'skirt'; attach(objs['pants_skirt'], 'pelvis')
 for o in objs['pants_skirt'].data.polygons: o.use_smooth = False
 objs['pants_skirt'].modifiers['arm'].show_viewport = True
-# ---------------------------------------------------------------- restyle: decimate + flat + white toon (skin gets the painted face)
-RAT = {'hair': 0.4, 'cloth': 0.35, 'shoe': 0.2, 'hat': 0.3, 'beard': 0.5}
+# ---------------------------------------------------------------- restyle: decimate lightly + smooth + white toon (skin gets the painted face)
+RAT = {'hair': 0.75, 'cloth': 0.75, 'shoe': 0.5, 'hat': 0.6, 'beard': 0.6}   # light decimation and smooth normals: rounded, human forms rather than facets
 zr = (HZ0 - 0.03, HZ0 + HL + 0.02); facepng = os.path.join(HERE, 'faces', 'lay_%s.png' % SEX)
-def restyle(o, ratio, mat):
+def restyle(o, ratio, mat, smooth=True):
     bpy.context.view_layer.objects.active = o; o.select_set(True)
     with bpy.context.temp_override(object=o, active_object=o):
         if ratio < 1:
             dm = o.modifiers.new('dec', 'DECIMATE'); dm.ratio = ratio; bpy.ops.object.modifier_apply(modifier=dm.name)
     o.select_set(False)
-    for p in o.data.polygons: p.use_smooth = False
+    for p in o.data.polygons: p.use_smooth = smooth
     rs = o.data.attributes.new('rest', 'FLOAT_VECTOR', 'POINT')
     for v in o.data.vertices: rs.data[v.index].vector = v.co
     o.data.materials.clear(); o.data.materials.append(mat); o.data.update()
 hv = lambda n: rig.data.bones[n].head_local
-SHW, HPW = (0.2, 0.1) if SEX == 'm' else (0.1, 0.17)
+SHW, HPW = (0.07, 0.03) if SEX == 'm' else (0.03, 0.07)   # a touch of shoulder (men) or hip (women) so the build reads at 70 px, no more
 def widen(o):
     sz, hz = hv('upperarm_l').z, hv('thigh_l').z
     for v in o.data.vertices:
@@ -255,80 +255,59 @@ def grime_for(o, kd):
 FACE_INF = os.path.join(HERE, 'faces', 'lay_inf_%s.png' % SEX)
 MAT_SKIN = toon_mat('skin', face=facepng, zr=zr, grain=0.03, grime=grime_for(h, 'skin'), gs=0.6, gf=2.2)
 MAT_INF = toon_mat('inf', 0xa4b098, face=FACE_INF, zr=zr, grain=0.05, grime=grime_for(h, 'skin'), gs=0.7, gf=2.5, blotch=0x5c5a46)
-restyle(h, 0.25, MAT_SKIN)
+restyle(h, 0.8, MAT_SKIN)
 for k, o in objs.items():
     kd = kinds[k]
     inf = k in INF_LAYERS
-    if kd in ('acc', 'skirt'): restyle(o, 1.0, toon_mat(k, grain=0.04))
-    else: restyle(o, 0.6 if 'torn' in k else RAT.get(kd, 0.35), toon_mat(k, grain=0.0 if kd == 'beard' else 0.07, grime=grime_for(o, 'cloth' if kd == 'cloth' else kd) if kd != 'beard' else None, gs=0.8 if inf else 0.8, gf=2.6 if inf else 3.0))
+    if kd in ('acc', 'skirt'): restyle(o, 1.0, toon_mat(k, grain=0.04), smooth=kd == 'skirt')
+    else: restyle(o, 0.8 if 'torn' in k else RAT.get(kd, 0.75), toon_mat(k, grain=0.0 if kd == 'beard' else 0.07, grime=grime_for(o, 'cloth' if kd == 'cloth' else kd) if kd != 'beard' else None, gs=0.8 if inf else 0.8, gf=2.6 if inf else 3.0))
 # a slimmed copy of the body is the holdout: far-side clothing is hidden behind it without the coarse body poking through the clothes
 hold = h
 dp = h.modifiers.new('shrink', 'DISPLACE'); dp.direction = 'NORMAL'; dp.mid_level = 0.0; dp.strength = -0.03
 for o in list(bpy.data.objects):
     if o.type == 'MESH' and o is not h and o not in objs.values(): bpy.data.objects.remove(o, do_unlink=True)
 sc = bpy.context.scene; dw_cam.setup(sc)
+sc.eevee.taa_render_samples = int(os.environ.get('DW_SAMPLES', '64'))   # flat toon layers rendered 2x and downscaled need few samples
 log('built', len(objs), 'layers')
-CRAWL_HEAD = 0.9
-SPEC = {"kind": "human"}
-zombie = SPEC['kind'] == 'zombie'; CRAWL = SPEC.get('crawl', False)
+import json
+FR = json.load(open(os.path.join(HERE, 'pose_frames.json'), encoding='utf-8'))   # node blender/pose_frames.mjs: angles from the game's own pose code
 bones = list(rig.data.bones); Rr = {b.name: b.matrix_local.to_3x3() for b in bones}; par = {b.name: (b.parent.name if b.parent else None) for b in bones}
 DOWN = Vector((0, 0, -1)); H = {}
 def hang(bn):  # rotation taking the bone's rest direction to straight down
     d = (Rr[bn] @ Vector((0, 1, 0))).normalized(); return d.rotation_difference(DOWN).to_matrix()
 for bn in ('upperarm_l', 'upperarm_r', 'lowerarm_l', 'lowerarm_r', 'hand_l', 'hand_r', 'thigh_l', 'thigh_r', 'calf_l', 'calf_r'): H[bn] = hang(bn)
 hv = lambda n: rig.data.bones[n].head_local
-CHUNK = {'head': 0.98, 'hand_l': 1.12, 'hand_r': 1.12, 'foot_l': 1.05, 'foot_r': 1.05}
+CHUNK = {'hand_l': 1.05, 'hand_r': 1.05}   # true-size head and feet; hands a hair larger so they read
 LT = (hv('thigh_l') - hv('calf_l')).length; LS = (hv('calf_l') - hv('foot_l')).length
 Rx = lambda a: Matrix.Rotation(a, 3, 'X'); Rz = lambda a: Matrix.Rotation(a, 3, 'Z')
-ease = lambda u: u * u * (3 - 2 * u); lerp = lambda a, b, k: a + (b - a) * k
-
-def pose_params(p):
-    """Port of src/anim/pose.ts (arms/legs/lean/head). Returns angle dict in 'my frame' radians (forward = +Y)."""
-    z = p['kind'] == 'zombie'; ph = p['phase']; s, c = math.sin(ph), math.cos(ph); amp = p['amp'] * (1 - p['death']); hk = p.get('hunch', 0.0); crouch = p['crouch'] + 0.12 * hk
-    legL = 0.55 * amp * s + crouch * 0.5; legR = -0.55 * amp * s + crouch * 0.5
-    bendL = 0.9 * amp * max(0, c) + crouch; bendR = 0.9 * amp * max(0, -c) + crouch
-    if z: legR *= 0.55; bendR = 0.1 + bendR * 0.3
-    hipz = max(LT * math.cos(legL) + LS * math.cos(legL - bendL), LT * math.cos(legR) + LS * math.cos(legR - bendR)) + 0.02 * amp * abs(s)
-    lean = p['lean'] + (0.2 if amp > 1 else 0) + crouch * 0.15 - p['flinch'] * 0.2 + (0.18 if z else 0)
-    lean += 0.55 * hk
-    aimL = aimR = 0.0; aim = p['aim']; bendAim = 0.1
-    if p['weapon'] == 'pistol': aimR, aimL, aim = 1.55, 1.35, max(aim, 0.6)
-    elif z: aimL = aimR = 1.4 + math.sin(p['t'] * 3) * 0.06; bendAim = 0.25
-    armL, armR, abend = -0.5 * amp * s, 0.5 * amp * s, 0.35 + 0.5 * amp
-    if z: armL += 0.5 + math.sin(p['t'] * 1.7) * 0.05; armR += 0.5 + math.sin(p['t'] * 1.9 + 1) * 0.05; abend = 0.5
-    armL += 0.5 * hk; armR += 0.35 * hk
-    armL = lerp(armL, aimL, aim); armR = lerp(armR, aimR, aim); abend = lerp(abend, bendAim, aim); bL = bR = abend
-    if p['swing'] >= 0:
-        u = p['swing']; rest = armR
-        if u < 0.35: k = ease(u / 0.35); armR = lerp(rest, 2.9, k); lean -= 0.1 * k; bR = 0.4
-        elif u < 0.6: k = (u - 0.35) / 0.25; armR = lerp(2.9, 1.1, k); lean += 0.25 * k - 0.1 * (1 - k); bR = 0.15
-        else: k = (u - 0.6) / 0.4; armR = lerp(1.1, rest, ease(k)); lean += 0.25 * (1 - k); bR = lerp(0.15, abend, k)
-        armL = lerp(armL, 1.2, math.sin(math.pi * u) * 0.7)
-    if p['lunge'] >= 0:
-        l = p['lunge']; a = lerp(1.4, 2.4, ease(l / 0.7)) if l < 0.7 else lerp(2.4, 1.4, (l - 0.7) / 0.3)
-        armL = armR = a; bL = bR = 0.2; lean = lerp(lean, -0.15, l / 0.7) if l < 0.7 else lerp(-0.15, 0.45, (l - 0.7) / 0.3)
-    if p['recoil'] > 0: armR += p['recoil'] * 0.4; armL += p['recoil'] * 0.4; lean -= p['recoil'] * 0.1
-    if p['flinch'] > 0: armL += 0.8 * p['flinch']; armR += 0.8 * p['flinch']
-    if z and p.get('limp'): armR = 0.1; bR = 0.2
-    if CRAWL:   # prone drag: arms reach up (forward once the rig tilts), legs trail, head lifted
-        armL, armR, bL, bR = 2.6 - 0.45 * s * amp, 2.6 + 0.45 * s * amp, 0.25, 0.25; legL, legR = 0.12 * s * amp, -0.12 * s * amp; bendL = bendR = 0.1; lean = 0.0; hipz = LT + LS - 0.02
-    death = p['death']
-    if death > 0: armL = lerp(armL, 0.05, death); armR = lerp(armR, 0.05, death); lean = lerp(lean, 0, death)
-    return dict(hipz=hipz, lean=lean, legL=legL, legR=legR, bendL=bendL, bendR=bendR, armL=armL, armR=armR, bL=bL, bR=bR, head=(CRAWL_HEAD if CRAWL else -lean * 0.25 - p['flinch'] * 0.3))
+INWARD = {s: -math.copysign(1, hv('upperarm_' + s).x) for s in 'lr'}   # Rz sign that turns each arm toward the midline
+TS_LEG = (0.26, 0.27)   # thigh and shin in src/anim/pose.ts, in standing heights
+def legz(lt, ls, q): return max(lt * math.cos(q['legL']) + ls * math.cos(q['legL'] - q['bendL']), lt * math.cos(q['legR']) + ls * math.cos(q['legR'] - q['bendR']))
+def rig_q(f, inf):
+    """A frame's angles for this rig: hip height from its own leg bones plus the game's bob and dip; infected keep the hunch they are drawn with."""
+    q = dict(f); bob = f['hipZ'] - legz(TS_LEG[0], TS_LEG[1], f)
+    if inf and f['death'] == 0:
+        q['lean'] += 0.4
+        for k in ('legL', 'legR'): q[k] += 0.06
+        for k in ('bendL', 'bendR'): q[k] += 0.12
+    q['hipz'] = legz(LT, LS, q) + bob * (LT + LS) / sum(TS_LEG)
+    q['head'] = -q['lean'] * 0.25 - f['flinch'] * 0.3
+    return q
 
 def targets(q):
-    """World rotation target per driven bone (armature space; forward is -Y so my-frame X angle a -> Rx(-a))."""
+    """World rotation target per driven bone (armature space; forward is -Y so the game's angle a -> Rx(-a))."""
     sp = q['lean'] * 0.42; T = {'root': Matrix.Identity(3), 'pelvis': Matrix.Identity(3)}
     T['spine_01'] = Rx(-sp / 3); T['spine_02'] = Rx(-sp * 2 / 3); T['spine_03'] = Rx(-sp)
     T['neck_01'] = Rx(-(sp + q['head'] * 0.5)); T['head'] = Rx(-(sp + q['head']))
     T['clavicle_l'] = T['clavicle_r'] = T['spine_03']
-    for s, arm, b, leg, bend in (('l', q['armL'], q['bL'], q['legL'], q['bendL']), ('r', q['armR'], q['bR'], q['legR'], q['bendR'])):
-        T['upperarm_' + s] = Rx(-arm) @ H['upperarm_' + s]; T['lowerarm_' + s] = Rx(-(arm + b)) @ H['lowerarm_' + s]; T['hand_' + s] = Rx(-(arm + b)) @ H['hand_' + s]
+    for s, arm, b, leg, bend, ad in (('l', q['armL'], q['elbL'], q['legL'], q['bendL'], q['inL']), ('r', q['armR'], q['elbR'], q['legR'], q['bendR'], q['inR'])):
+        Z = Rz(INWARD[s] * ad)   # turn in about the vertical at the shoulder, as pose.ts does
+        T['upperarm_' + s] = Z @ Rx(-arm) @ H['upperarm_' + s]; T['lowerarm_' + s] = Z @ Rx(-(arm + b)) @ H['lowerarm_' + s]; T['hand_' + s] = Z @ Rx(-(arm + b)) @ H['hand_' + s]
         T['thigh_' + s] = Rx(-leg) @ H['thigh_' + s]; T['calf_' + s] = Rx(-(leg - bend)) @ H['calf_' + s]; T['foot_' + s] = Matrix.Identity(3)
     return T
 
-def apply(p, facing_game_rad, death=0.0):
-    q = pose_params(p); T = targets(q); O = {}
+def apply(q, facing_game_rad, death=0.0):
+    T = targets(q); O = {}
     for b in bones:  # parent-first
         n = b.name; t = T.get(n) or (O[par[n]] @ Rr[par[n]].inverted() if par[n] else Matrix.Identity(3))
         if n in T: t = T[n]
@@ -336,32 +315,35 @@ def apply(p, facing_game_rad, death=0.0):
         pb = rig.pose.bones[n]; pb.rotation_mode = 'QUATERNION'
         P = (Rr[n].inverted() @ Rr[par[n]] @ O[par[n]].inverted() @ O[n]) if par[n] else (Rr[n].inverted() @ O[n])
         pb.rotation_quaternion = P.to_quaternion(); pb.location = (0, 0, 0); k = CHUNK.get(n, 1.0); pb.scale = (k, k, k)
-    tilt = (1.25 + death * 0.3) if CRAWL else -death * math.pi / 2 * 0.99   # death: fall on the back; crawler: prone, face down, then flat
+    tilt = -death * math.pi / 2 * 0.99   # death: fall on the back
     rig.rotation_euler = (tilt, 0, math.pi / 2 - facing_game_rad)   # rotate about the pelvis so a lying body stays centred on its tile
     hip = q['hipz'] * math.cos(tilt) + 0.14 * abs(math.sin(tilt)); R = rig.rotation_euler.to_matrix()
     rig.location = Vector((0, 0, hip)) - R @ Vector((0, 0, LT + LS))
     bpy.context.view_layer.update()
 
-DIRS = {'S': 45, 'SE': 0, 'E': -45, 'NE': -90, 'N': -135}
-base = dict(kind='human', hunch=0.0, phase=0, amp=0, crouch=0, lean=0, aim=0, swing=-1, recoil=0, flinch=0, lunge=-1, death=0, limp=False, weapon='none', t=0)
-ease2 = lambda u: u * u * (3 - 2 * u)
-CLIPS = {'idle': (4, lambda i, k: dict(base, t=i / k * 2 * math.pi / 3)), 'walk': (8, lambda i, k: dict(base, phase=i / k * 2 * math.pi, amp=1.0, t=i)),
-         'hit': (1, lambda i, k: dict(base, flinch=1.0)), 'death': (4, lambda i, k: dict(base, death=ease2(i / (k - 1)), amp=0)),
-         'swing': (6, lambda i, k: dict(base, swing=i / (k - 0.4), weapon='bat')), 'aim': (1, lambda i, k: dict(base, weapon='pistol')), 'fire': (1, lambda i, k: dict(base, weapon='pistol', recoil=1.0))}
-wood = toon_mat('bat', 0x8a6a40, grain=0.1); steel = toon_mat('gun', 0x2c2e30, grain=0.05)
+DIRS = {'S': 45, 'SE': 0, 'E': -45, 'NE': -90, 'N': -135, 'NW': 180, 'W': 135, 'SW': 90}   # all eight: nothing mirrored, so the weapon stays in the right hand
+wood = toon_mat('bat', 0x8a6a40, grain=0.1); steel = toon_mat('gun', 0x2c2e30, grain=0.05); blade = toon_mat('blade', 0x8a9096, grain=0.04)
 def make_weapon(kind):
     bpy.ops.mesh.primitive_cone_add(vertices=6, radius1=0.05, radius2=0.03, depth=0.8) if kind == 'bat' else bpy.ops.mesh.primitive_cube_add(size=1)
     o = bpy.context.object; o.name = 'W_' + kind
     if kind == 'pistol': o.scale = (0.05, 0.22, 0.08)
     o.data.materials.append(wood if kind == 'bat' else steel); o.hide_render = True; return o
-WEAP = {k: make_weapon(k) for k in ('bat', 'pistol')}
+def part(spec, name, mat):   # boxes along +Z from the grip; +X is the edge that leads the strike
+    o = boxes(spec, name); o.data.materials.append(mat); o.hide_render = True; return o
+WEAP = {'bat': [make_weapon('bat')], 'pistol': [make_weapon('pistol')],
+        'knife': [part([(0, 0, 0.0, 0.026, 0.02, 0.1)], 'knife_grip', steel), part([(0, 0, 0.15, 0.032, 0.006, 0.2)], 'knife_blade', blade)],
+        'axe': [part([(0, 0, 0.3, 0.035, 0.03, 0.75)], 'axe_handle', wood), part([(0.05, 0, 0.62, 0.15, 0.025, 0.11)], 'axe_head', blade)],
+        'crowbar': [part([(0, 0, 0.3, 0.024, 0.024, 0.72), (0.035, 0, 0.66, 0.07, 0.024, 0.024)], 'crowbar', steel)]}
 def hold_weapon(kind):
-    for k, o in WEAP.items(): o.hide_render = (k != kind)
+    for k, parts in WEAP.items():
+        for o in parts: o.hide_render = (k != kind)
     if kind is None: return
     fa = rig.pose.bones['lowerarm_r']; hd = rig.pose.bones['hand_r']; W = rig.matrix_world
-    d = (W.to_3x3() @ (fa.tail - fa.head)).normalized(); pos = W @ hd.head; o = WEAP[kind]
-    if kind == 'bat': o.location = pos + d * 0.28; o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler()
-    else: o.location = pos + d * 0.1; o.rotation_euler = d.to_track_quat('Y', 'Z').to_euler()
+    d = (W.to_3x3() @ (fa.tail - fa.head)).normalized(); pos = W @ hd.head
+    if kind == 'bat': o = WEAP['bat'][0]; o.location = pos + d * 0.28; o.rotation_euler = d.to_track_quat('Z', 'Y').to_euler(); return
+    if kind == 'pistol': o = WEAP['pistol'][0]; o.location = pos + d * 0.1; o.rotation_euler = d.to_track_quat('Y', 'Z').to_euler(); return
+    side = (W.to_3x3() @ Vector((1, 0, 0))).normalized(); x = side.cross(d).normalized(); rot = Matrix((x, d.cross(x), d)).transposed().to_euler()
+    for o in WEAP[kind]: o.location = pos + d * 0.06; o.rotation_euler = rot   # gripped in the fist, edge leading the swing
 LAYERS = ['body', 'body_infected'] + sorted(objs.keys()) + ['weapon']
 if mode == 'preview': LAYERS = [l for l in LAYERS if l != 'weapon']
 if mode.startswith('layers:'): LAYERS = [l for l in LAYERS if l in mode[7:].split(',')]
@@ -374,35 +356,35 @@ def show(layer):
     h.hide_render = False
     if not isb: objs[layer].hide_render = False
 LOW_Y = 74
-def frames():
-    if mode == 'preview':
-        for d in ('S', 'SE', 'E'): yield ('idle', d, 0, 4, CLIPS['idle'][1])
+SAMPLE = {'human': [('idle', 'S', 0), ('walk', 'SW', 2), ('chop', 'SE', 2), ('stab', 'W', 2), ('mouth', 'S', 0), ('kneel', 'SE', 0), ('reload', 'SW', 1)], 'infected': [('chase', 'SE', 3), ('lunge', 'S', 3)]}
+def frames(group):
+    tab = FR[group]
+    if mode in ('test', 'preview'):
+        picks = SAMPLE[group] if mode == 'test' else ([('idle', d, 0) for d in ('S', 'SE', 'E')] if group == 'human' else [])
+        for c, d, i in picks: yield c, d, i, tab[c]
         return
-    if mode == 'test': yield ('idle', 'S', 0, 4, CLIPS['idle'][1]); yield ('walk', 'SE', 2, 8, CLIPS['walk'][1]); return
-    for clip, (cnt, fn) in CLIPS.items():
+    for c, spec in tab.items():
         for d in DIRS:
-            for i in range(cnt): yield (clip, d, i, cnt, fn)
+            for i in range(len(spec['frames'])): yield c, d, i, spec
 t0 = time.time(); n = 0
 try:
-    cur = None
-    for clip, d, i, cnt, fn in frames():
-        if cur != clip: cur = clip; sc.camera.data.shift_y = ((LOW_Y if clip == 'death' else dw_cam.ANCHOR[1]) * dw_cam.SS - dw_cam.H / 2) / dw_cam.M
-        pp = fn(i, cnt); apply(pp, math.radians(DIRS[d]), pp['death']); posed = False
-        for L in LAYERS:
-            ld = os.path.join(out, L); os.makedirs(ld, exist_ok=True)
-            if L == 'weapon':
-                for wp, cl in (('bat', 'swing'), ('pistol', 'aim'), ('pistol', 'fire'), ('bat', 'idle'), ('bat', 'walk'), ('bat', 'hit'), ('pistol', 'idle'), ('pistol', 'walk'), ('pistol', 'hit')):
-                    if cl != clip: continue
-                    path = os.path.join(ld, ('%s_%s_%02d.png' % (clip, d, i)) if clip in ('swing', 'aim', 'fire') else ('%s_%s_%s_%02d.png' % (wp, clip, d, i)))
-                    if os.path.exists(path): continue
-                    show('weapon'); hold_weapon(wp); sc.render.filepath = path; bpy.ops.render.render(write_still=True); n += 1
-                    hold_weapon(None)
-                continue
-            path = os.path.join(ld, '%s_%s_%02d.png' % (clip, d, i))
-            if os.path.exists(path): continue
-            want = L in INF_LAYERS
-            if want != posed: apply(dict(pp, hunch=1.0 if want else 0.0), math.radians(DIRS[d]), pp['death']); posed = want
-            show(L); sc.render.filepath = path; bpy.ops.render.render(write_still=True); n += 1
+    for group in ('human', 'infected'):   # survivor layers and the weapon get every survivor clip; infected layers only the infected ones
+        inf = group == 'infected'; layers = [l for l in LAYERS if (l in INF_LAYERS) == inf]
+        cur = None
+        for clip, d, i, spec in (frames(group) if layers else ()):
+            if cur != clip: cur = clip; sc.camera.data.shift_y = ((LOW_Y if clip == 'death' else dw_cam.ANCHOR[1]) * dw_cam.SS - dw_cam.H / 2) / dw_cam.M
+            f = spec['frames'][i]; apply(rig_q(f, inf), math.radians(DIRS[d]), f['death'])
+            for L in layers:
+                ld = os.path.join(out, L); os.makedirs(ld, exist_ok=True)
+                if L == 'weapon':
+                    for w in spec['weapons']:
+                        path = os.path.join(ld, '%s_%s_%s_%02d.png' % (w, clip, d, i))
+                        if os.path.exists(path): continue
+                        show('weapon'); hold_weapon(w); sc.render.filepath = path; bpy.ops.render.render(write_still=True); n += 1
+                    hold_weapon(None); continue
+                path = os.path.join(ld, '%s_%s_%02d.png' % (clip, d, i))
+                if os.path.exists(path): continue
+                show(L); sc.render.filepath = path; bpy.ops.render.render(write_still=True); n += 1
     log('done', n, 'frames', round(time.time() - t0, 1), 's'); open(os.path.join(out, 'done_%s_%d.txt' % (SEX, shard[0])), 'w').write('%d frames' % n)
 except Exception:
     log(traceback.format_exc())

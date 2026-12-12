@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { CAR_ANCHOR, CAR_SCALE, CAR_TINTS, carFrame, holdOctant } from './anim/sprites';
+import { CAR_ANCHOR, CAR_HEADINGS, CAR_SCALE, CAR_TINTS, carFrame, holdSector } from './anim/sprites';
 import { PX_UP, TAIL_LIGHT_M } from './anim/scale';
 import { worldToScreen } from './sim/iso';
 import { shade } from './palette';
@@ -61,13 +61,13 @@ export class BaseLayer {
       const cp = ip.at(`c${c.id}`, c), sp = worldToScreen(cp.x, cp.y); g.position.set(sp.x, sp.y); g.zIndex = cp.x + cp.y;
       const l = Math.hypot(c.fx, c.fy) || 1, hx = c.fx / l, hy = c.fy / l;
       const head = Math.atan2(hy, hx), last = (g as unknown as { _h?: number })._h;
-      // 8 rendered headings: hold the current one until the car has turned well past the boundary, so a wobbling wheel cannot flicker it
-      const oct = holdOctant((g as unknown as { _o?: number })._o ?? -1, hx, hy, 0.12); (g as unknown as { _o?: number })._o = oct;
-      const cf = carFrame(c.id, hx, hy, oct);
-      if (cf) { // Blender-rendered sprite, one of 8 headings
-        const sp = g.getChildAt(2) as Sprite; sp.texture = cf.tex; sp.scale.set(cf.mirror ? -CAR_SCALE : CAR_SCALE, CAR_SCALE); sp.tint = CAR_TINTS[c.id % CAR_TINTS.length]; sp.visible = true;
-        g.getChildAt(1).visible = false; g.getChildAt(3).visible = true;
-      } else if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(1) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // fallback: redraw the oriented box only when it turns
+      // 16 rendered headings: hold the current one until the car has turned a few degrees past the boundary, so a wobbling wheel cannot flicker it
+      const k = holdSector((g as unknown as { _o?: number })._o ?? -1, hx, hy, CAR_HEADINGS, 0.06); (g as unknown as { _o?: number })._o = k;
+      const tex = carFrame(c.id, hx, hy, k);
+      if (tex) { // Blender-rendered sprite
+        const sp = g.getChildAt(2) as Sprite; sp.texture = tex; sp.scale.set(CAR_SCALE); sp.tint = CAR_TINTS[c.id % CAR_TINTS.length]; sp.visible = true;
+        g.getChildAt(3).visible = false; g.getChildAt(1).visible = true;
+      } else if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(3) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // fallback: redraw the oriented box only when it turns
       const mine = s.player.driving === c.id, lit = mine && c.eng === 'running';
       const hl = g.getChildAt(0); hl.visible = lit; if (lit) { const f = worldToScreen(hx * 4, hy * 4); hl.position.set(f.x, f.y); } // headlight pool ahead of the bumper
       const tail = g.getChildAt(4) as Graphics, brake = mine && (c.braking || c.speed < -0.2);
@@ -113,7 +113,7 @@ function drawCar(): Graphics {
   const sp = new Sprite(); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.visible = false;
   const shadow = new Graphics().ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 }); shadow.visible = false;
   const tail = new Graphics(); tail.visible = false;
-  g.addChild(lights, new Graphics(), sp, shadow, tail);
+  g.addChild(lights, shadow, sp, new Graphics(), tail); // the shadow under the sprite, not over it
   return g;
 }
 
