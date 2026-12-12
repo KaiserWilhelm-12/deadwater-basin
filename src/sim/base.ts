@@ -6,6 +6,7 @@ import { FX } from './skills';
 import { tapAction } from './utilities';
 import { xpGain, homeAction, homeInteract, planHome, wildAction } from './homestead';
 import { runPlan, startAct, type Plan } from './action';
+import { noteNear } from './story';
 import { classOf, doorReach, driveTick, engineHp, exitSpots, inCar, settleCar, standable, startEngine, stopEngine, type DriveInput } from './vehicle';
 
 /** The player's claimed building, if they stand inside it and one of its doors is barricaded. */
@@ -187,6 +188,7 @@ function doorNear(s: GameState, m: GameMap) {
 export function contextAction(s: GameState, m?: GameMap): string | null {
   const p = s.player;
   if (p.driving) return 'EXIT CAR';
+  if (m && noteNear(m, p.x, p.y)) return 'READ'; // step.ts doInteract reads a note before anything interactBase does
   if (carAtDoor(s)) return 'DRIVE';
   const nc = npcContext(s); if (nc) return nc;
   const g = nearest(s.generators, p.x, p.y, 1.4);

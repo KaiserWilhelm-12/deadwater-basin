@@ -62,6 +62,8 @@
 .dw-toast.good .mk { color: var(--dw-amber); }
 .dw-toast.bad .mk { color: var(--dw-red); }
 .dw-toast.warn { border-color: #5a2a20; border-left-color: var(--dw-red); }
+.hud-note { position: absolute; top: 22%; left: 50%; transform: translateX(-50%); z-index: 61; width: min(420px, 86vw); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.hud-note p { margin: 0; font-family: Georgia, 'Times New Roman', serif; font-size: 15px; line-height: 1.45; color: #e8e0cc; }
 .hud-keys { position: absolute; left: var(--safe-l); bottom: 4px; color: var(--dw-dim); font-size: var(--dw-fs-xs); letter-spacing: 0.04em; }
 
 /* death */

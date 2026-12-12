@@ -15,6 +15,7 @@ import { tickUtilities } from './utilities';
 import { atkMoveMult, startAttack, tickAttack } from './combat';
 import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
+import { noteFor, noteNear } from './story';
 
 export interface StepInput {
   /** World-space move vector, length 0..1. */
@@ -84,6 +85,8 @@ function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
   if (s.player.act) return; // busy: the progress bar has its own cancel
   const best = containerNear(s, m);
   if (best) { startAct(s, m, { t: 'search', cid: best.id }, ev); return; }
+  const note = noteNear(m, s.player.x, s.player.y);
+  if (note) { ev.push({ t: 'note', ...noteFor(note.b), x: note.prop.x, y: note.prop.y }); return; }
   if (interactBase(s, m, ev)) return;
   if (tapAction(s, m)) startAct(s, m, { t: 'tap' }, ev); // the context button names these: DRINK, FISH, FORAGE
   else if (wildAction(s, m) === 'FISH') startAct(s, m, { t: 'fish' }, ev);

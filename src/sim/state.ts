@@ -1,6 +1,7 @@
 import { ItemId, LOOT_BY_KIND, LOOT_TABLE, TUNING, WeaponId } from './items';
 import { newSkills, PROFESSIONS, Skills, validTraits } from './skills';
 import { furnishing, FN } from './furniture';
+import { fateOf } from './story';
 import { Appearance, fullName, sanitizeAppearance } from './appearance';
 import type { Wound } from './body';
 import { buildingAtTile, GameMap, isBlocked, nearestFree, Tile, tileAt } from './map';
@@ -85,6 +86,7 @@ export interface GameState {
 
 export type GameEvent =
   | { t: 'hit'; x: number; y: number }
+  | { t: 'note'; title: string; text: string; x: number; y: number }
   | { t: 'kill'; x: number; y: number }
   | { t: 'loot'; items: Partial<Record<ItemId, number>> }
   | { t: 'hurt' }
@@ -152,24 +154,25 @@ export function seedChunk(s: GameState, m: GameMap, cx: number, cy: number) {
   const chunk = world.get(cx, cy), local = { rng: Math.imul(key + 1, 2654435761) ^ 0x5bd1e995 }; // loot is a function of the place, not of when you arrive
   for (const b of chunk.own) {
     const n0 = b.kind === 'house' || b.kind === 'cabin' || b.kind === 'farm' ? randInt(local, 3, 5) : Math.max(4, Math.min(24, Math.round((b.w * b.h) / 60)));
+    const fate = fateOf(b), gone = fate === 'ransacked' ? 0.6 : fate === 'fled' ? 0.25 : 0, kind = fate === 'holdout' ? 'holdout' : b.kind; // picked over, packed up, or stockpiled
     const used = new Set<number>();
     let fk = 0;   // furniture is searchable: fridges, dressers, lockers ... hold loot at their own tile
     for (const f of furnishing(b)) {
       if (f.rug || !SEARCHABLE.has(FN[f.type]) || fk >= 4 || rand(local) > 0.55) continue;
-      const id = 2e9 + (b.id ?? 0) * 64 + fk++; if (s.containers.some((c) => c.id === id)) continue;
-      const items = rollLoot(local, b.kind); s.containers.push({ id, x: f.x + 0.5, y: f.y + 0.5, looted: !!s.looted?.[id], items: s.looted?.[id] ? {} : items, f: f.type });
+      const id = 2e9 + (b.id ?? 0) * 64 + fk++; if (s.containers.some((c) => c.id === id) || (gone && rand(local) < gone)) continue; // the id is spent either way, so saved looted flags stay on the same furniture
+      const items = rollLoot(local, kind); s.containers.push({ id, x: f.x + 0.5, y: f.y + 0.5, looted: !!s.looted?.[id], items: s.looted?.[id] ? {} : items, f: f.type });
     }
-    const n = Math.max(1, n0 - fk);
+    const n = Math.round(Math.max(1, n0 - fk) * (1 - gone));
     for (let k = 0; k < n * 3 && used.size < n; k++) {
       const x = b.x + randInt(local, 1, b.w - 2), y = b.y + randInt(local, 1, b.h - 2), slot = used.size;
       if (tileAt(m, x, y) !== Tile.Floor || used.has(y * 4096 + x)) continue;
       used.add(y * 4096 + x);
-      const id = 1e9 + (b.id ?? 0) * 32 + slot, items = rollLoot(local, b.kind);
+      const id = 1e9 + (b.id ?? 0) * 32 + slot, items = rollLoot(local, kind);
       if (s.containers.some((c) => c.id === id)) continue;
       s.containers.push({ id, x: x + 0.5, y: y + 0.5, looted: !!s.looted?.[id], items: s.looted?.[id] ? {} : items });
     }
     const risky = b.kind === 'hospital' || b.kind === 'police' || b.kind === 'mall' || b.kind === 'stadium' || b.kind === 'terminal';
-    for (let k = risky ? randInt(s, 3, 6) : rand(s) < 0.14 ? 1 : 0; k > 0; k--) { const x = b.x + randInt(s, 1, b.w - 2) + 0.5, y = b.y + randInt(s, 1, b.h - 2) + 0.5; if (!isBlocked(m, x, y)) spawnZombie(s, x, y); }
+    for (let k = risky ? randInt(s, 3, 6) : fate === 'overrun' ? randInt(s, 2, 4) : rand(s) < 0.14 ? 1 : 0; k > 0; k--) { const x = b.x + randInt(s, 1, b.w - 2) + 0.5, y = b.y + randInt(s, 1, b.h - 2) + 0.5; if (!isBlocked(m, x, y)) spawnZombie(s, x, y); }
   }
   const dens = DENSITY[world.zoneAt(cx * CH + 32, cy * CH + 32)] ?? 0.25;
   for (let k = Math.floor(dens) + (rand(s) < dens % 1 ? 1 : 0); k > 0; k--) for (let t = 0; t < 12; t++) { // outdoor wanderers

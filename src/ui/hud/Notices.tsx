@@ -34,6 +34,18 @@ export function useWarnings(h: Hud): Note[] {
   return notes;
 }
 
+/** A note found in a building: its handwriting in a card, closed by the X or by walking away. */
+export function NoteCard({ hud, onClose }: { hud: Hud; onClose: () => void }) {
+  if (!hud.note) return null;
+  return (
+    <div className="hud-note dw-panel" role="dialog" aria-label={hud.note.title}>
+      <div className="dw-label">{hud.note.title}</div>
+      <p>{hud.note.text}</p>
+      <button className="dw-btn small" onClick={onClose} aria-label="Close note">Close</button>
+    </div>
+  );
+}
+
 export function Toasts({ hud, warnings }: { hud: Hud; warnings: Note[] }) {
   return (
     <div className="hud-toasts" role="status" aria-live="polite">

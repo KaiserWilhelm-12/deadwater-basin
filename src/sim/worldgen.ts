@@ -1,5 +1,6 @@
 import { Building, ChunkSource, GameMap, hash, Place, Prop, PropKind, Tile, vnoise } from './map';
 import { furnishing } from './furniture';
+import { storyClutter, windowFate } from './story';
 import { OUT_SOLID, OUT_NAMES, outIdx } from './dress';
 import type { LL, RegionData, RoadClass } from './region';
 import { CITY_CORES, POI_SIZE } from './region';
@@ -43,6 +44,20 @@ function distSeg(s: Seg, x: number, y: number): { d: number; t: number } {
 }
 
 /** The whole region, generated lazily. Coarse layers (zone, roads, water, points of interest) are resident and small; tiles exist only for chunks near the player. */
+/** Interior walls (with doorways): one partition for a house, a 16 x 12 room grid for big buildings. (lx, ly) is building-local. */
+export function partition(b: Building, lx: number, ly: number): boolean {
+  if (b.kind === 'parking' || b.kind === 'construction' || lx <= 0 || ly <= 0 || lx >= b.w - 1 || ly >= b.h - 1) return false;
+  const big = b.w >= 28 && b.h >= 16, px = big ? 16 : Math.round(b.w * 0.55), py = big ? 12 : 0;
+  return (!!px && lx % px === 0 && ly % 12 !== 5 && ly % 12 !== 6) || (!!py && ly % py === 0 && lx % 16 !== 8 && lx % 16 !== 9);
+}
+/** An outer wall tile that holds a window: about one in four along each wall, none at the corners or beside the door. */
+export function windowSlot(b: Building, x: number, y: number): boolean {
+  if (b.kind === 'parking' || b.kind === 'construction') return false;
+  const lx = x - b.x, ly = y - b.y, door = b.door ?? { x: b.x + 2, y: b.y + b.h - 1 };
+  const edge = lx === 0 || lx === b.w - 1 ? ly > 1 && ly < b.h - 2 : (ly === 0 || ly === b.h - 1) && lx > 1 && lx < b.w - 2;
+  return edge && hash(x * 7 + 3, y * 13 + 5) < 0.28 && Math.abs(x - door.x) + Math.abs(y - door.y) > 2;
+}
+
 export class RegionWorld implements ChunkSource {
   readonly zone = new Uint8Array(CN * CN);
   readonly places: Place[];
@@ -365,12 +380,13 @@ export class RegionWorld implements ChunkSource {
           if (site) { if (t === Tile.Wall && ((ly === 0 || ly === b.h - 1) ? lx % 4 !== 0 && lx !== b.w - 1 : ly % 4 !== 0 && ly !== b.h - 1)) t = Tile.Floor; } // a bare frame: columns, open between
           else if (park && t === Tile.Floor) { if (lx % 8 === 4 && ly === b.h >> 1) t = Tile.Obstacle; } // a garage is open inside: a row of columns
           else if (t === Tile.Floor && !site) { // interior partitions with doorways: one wall for a house, a room grid for big buildings
-            const px = big ? 16 : Math.round(b.w * 0.55), py = big ? 12 : 0;
-            if (px && lx % px === 0 && lx > 0 && ly % 12 !== 5 && ly % 12 !== 6) t = Tile.Wall;
-            if (py && ly % py === 0 && ly > 0 && lx % 16 !== 8 && lx % 16 !== 9) t = Tile.Wall;
+            if (partition(b, lx, ly)) t = Tile.Wall;
           }
           if (t === Tile.Wall && lx > 0 && ly > 0 && lx < b.w - 1 && ly < b.h - 1) { /* interior partition: stays a wall */ }
-          else if (t === Tile.Wall && !site && !park && ((lx === 0 || lx === b.w - 1) ? ly > 1 && ly < b.h - 2 : lx > 1 && lx < b.w - 2) && hash(x * 7 + 3, y * 13 + 5) % 100 < 28 && Math.abs(x - b.door!.x) + Math.abs(y - b.door!.y) > 2) t = Tile.Window;
+          else if (t === Tile.Wall && windowSlot(b, x, y)) { // what became of the window: broken in, boarded from inside, or whole
+            const wf = windowFate(b, x, y);
+            if (wf === 'smashed') { t = Tile.Floor; c.props.push({ kind: 'debris', x: x + 0.5, y: y + 0.5, r: 0, v: 1 }); } else if (wf === 'intact') t = Tile.Window;
+          }
           if (x === b.door!.x && y === b.door!.y) t = Tile.Floor;
           if (park && ly === b.h - 1 && Math.abs(x - b.door!.x) <= 2) t = Tile.Floor; // the ramp in
           if (front && t === Tile.Window && ly === b.h - 1 && hash(x, y, 391) < 0.3) { t = Tile.Floor; if (y + 1 < y0 + CH) c.props.push({ kind: 'debris', x: x + 0.5, y: y + 1.5, r: 0, v: 1 }); } // smashed shop window, glass on the sidewalk
@@ -381,11 +397,17 @@ export class RegionWorld implements ChunkSource {
       if (sx >= 0 && sx < CH && sy >= 0 && sy < CH && c.tiles[sy * CH + sx] === Tile.Obstacle) c.tiles[sy * CH + sx] = Tile.Grass;
     });
     for (const b of c.buildings) if (b.kind === 'house') this.yard(c, b, x0, y0);
-    for (const b of c.buildings) for (const f of furnishing(b)) {
-      if (f.x < x0 || f.x >= x0 + CH || f.y < y0 || f.y >= y0 + CH) continue;
-      const i = (f.y - y0) * CH + (f.x - x0); if (c.tiles[i] !== Tile.Floor) continue;
-      if (!f.rug) c.tiles[i] = Tile.Obstacle;
-      c.props.push({ kind: f.rug ? 'rug' : 'furn', x: f.x + 0.5, y: f.y + 0.5, r: f.r, v: f.type });
+    for (const b of c.buildings) {
+      const furn = furnishing(b), solid = new Set<number>();
+      for (const f of furn) {
+        if (!f.rug) solid.add(f.y * 8192 + f.x);
+        if (f.x < x0 || f.x >= x0 + CH || f.y < y0 || f.y >= y0 + CH) continue;
+        const i = (f.y - y0) * CH + (f.x - x0); if (c.tiles[i] !== Tile.Floor) continue;
+        if (!f.rug) c.tiles[i] = Tile.Obstacle;
+        c.props.push({ kind: f.rug ? 'rug' : 'furn', x: f.x + 0.5, y: f.y + 0.5, r: f.r, v: f.type });
+      }
+      // the fate's floor clutter, chosen from the building alone (furniture and partitions), so every chunk it spans agrees
+      for (const d of storyClutter(b, (x, y) => solid.has(y * 8192 + x) || partition(b, x - b.x, y - b.y))) if (d.x >= x0 && d.x < x0 + CH && d.y >= y0 && d.y < y0 + CH) c.props.push(d);
     }
     if (dt?.overlaps(x0 - 8, y0 - 8, CH + 16, CH + 16)) {
       // footprint objects: their tiles inside this chunk turn solid; the prop belongs to the chunk holding its centre
@@ -444,7 +466,8 @@ export class RegionWorld implements ChunkSource {
     // drop props whose tile a building, road or lake took
     c.props = c.props.filter((p) => {
       const t = c.tiles[(Math.floor(p.y) - y0) * CH + (Math.floor(p.x) - x0)], open = t === Tile.Grass || t === Tile.Road || t === Tile.Pave;
-      return p.kind === 'porch' ? t === Tile.Grass || t === Tile.Road : p.kind === 'spr' ? (OUT_SOLID.has(OUT_NAMES[p.v]) ? t === Tile.Obstacle : open) : p.kind === 'corpse' || p.kind === 'blood' || p.kind === 'puddle' || p.kind === 'debris' || p.kind === 'weeds' || p.kind === 'signal' ? open
+      if (p.kind === 'corpse' || p.kind === 'blood' || p.kind === 'debris' || p.kind === 'litter' || p.kind === 'note') return open || t === Tile.Floor; // floor decals: outside, or a fate's clutter indoors
+      return p.kind === 'porch' ? t === Tile.Grass || t === Tile.Road : p.kind === 'spr' ? (OUT_SOLID.has(OUT_NAMES[p.v]) ? t === Tile.Obstacle : open) : p.kind === 'puddle' || p.kind === 'weeds' || p.kind === 'signal' ? open
         : p.kind === 'rug' ? t === Tile.Floor : p.kind === 'tree' || p.kind === 'fence' || p.kind === 'furn' || p.kind === 'rock' || p.kind === 'bin' || p.kind === 'car' || p.kind === 'hedge' ? t === Tile.Obstacle : t === Tile.Grass || t === Tile.Pave;
     });
     const d = this.diffs.get(cy * CPR + cx);

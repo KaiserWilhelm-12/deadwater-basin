@@ -6,6 +6,8 @@ import { STYLE } from './sim/downtown';
 import { buildProps } from './props';
 import { drawRoof, wallColor } from './roofs';
 import { facadeTex, faceMatrix, STOREY, storeysH, STYLE_WIN } from './facades';
+import { windowSlot } from './sim/worldgen';
+import { fateOf } from './sim/story';
 
 export const WALL_H = 72;
 /** Tall (two-storey looking) houses: roughly two in five. The upper floor is exterior only; the sim has one level. */
@@ -262,7 +264,7 @@ export class ChunkWorld {
         }
         if (t === Tile.Wall || t === Tile.Window) {
           const isWin = t === Tile.Window;
-          const b = buildingAtTile(map, tx, ty) ?? null, bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
+          const b = buildingAtTile(map, tx, ty) ?? null, holdout = !isWin && !!b && fateOf(b) === 'holdout', boarded = holdout && windowSlot(b!, tx, ty), bi = b ? (b.id ?? b.x * 31 + b.y) : 0, d = tx + ty;
           const isNear = !!b && ty > b.y && tx > b.x; // every wall but the north and west edges ghosts out when you are inside (they hide the room from the camera)
           let w: Graphics | undefined;
           if (isNear) w = nearG(b!, d);
@@ -299,7 +301,13 @@ export class ChunkWorld {
               const inn = inner(ex, ey), nt = tileAt(map, tx + ex, ty + ey);
               if (nt === Tile.Wall || nt === Tile.Window) continue; // the face is pressed against the next wall tile: never seen, so no window (and no glow on the roof at night)
               if (door && !inn) continue;
+              const planks = () => { // someone held out here (sim/story.ts): the window is boarded over from inside
+                w.poly(facePoly(face, x, s.y, 0.3, 0.7, 0.35 * k, 0.72 * k, H)).fill(0x1a1c1e);
+                for (const [v0, v1] of [[0.38, 0.47], [0.5, 0.59], [0.62, 0.7]]) w.poly(facePoly(face, x, s.y, 0.24, 0.76, v0 * k, v1 * k, H)).fill(shade(0x8a6a40, face === 'L' ? 1 : 0.78)).stroke({ color: 0x2b1f12, width: 0.8 });
+              };
+              if (boarded) { planks(); continue; } // a real window slot: planks inside and out
               if (!isWin && (inn || hash2(tx * 3 + (face === 'L' ? 1 : 2), ty * 5) < 0.62)) continue; // real windows always show a pane; the rest is sparse decoration
+              if (holdout) { planks(); continue; } // the decorative panes of a holdout house are boarded too
               const lit = hash2(tx, ty * 9 + 4) > 0.55;
               const big = shop && isWin && face === 'L' && !inn; // a shop window fills the bay
               w.poly(facePoly(face, x, s.y, big ? 0.06 : 0.3, big ? 0.94 : 0.7, (big ? 0.1 : 0.35) * k, (big ? 0.74 : 0.72) * k, H)).fill(inn ? 0x2a3a4a : lit ? PAL.windowLit : PAL.window);
@@ -343,6 +351,9 @@ export class ChunkWorld {
       } else if (p.kind === 'blood' || p.kind === 'corpse') {
         const n = p.kind === 'corpse' ? 5 : 3;
         for (let k = 0; k < n; k++) { const a = hash2(p.x * 3 + k, p.y * 7) * 6.28, d = hash2(p.x + k * 5, p.y) * 14, rr = 3 + hash2(p.x, p.y + k) * 7; ground.ellipse(s.x + Math.cos(a) * d, s.y + Math.sin(a) * d * 0.5, rr, rr / 2).fill({ color: k % 2 ? 0x4a1512 : 0x5c1b16, alpha: 0.55 }); }
+      } else if (p.kind === 'note') { // a sheet of paper with a few lines of writing, so a READ spot can be seen before it is reached
+        ground.poly([s.x - 7, s.y, s.x, s.y - 3.5, s.x + 7, s.y, s.x, s.y + 3.5]).fill({ color: 0xe8e0c8, alpha: 0.95 });
+        for (let k = -1; k <= 1; k++) ground.moveTo(s.x - 3 + k * 1.6, s.y - 0.8 + k * 0.8).lineTo(s.x + 1 + k * 1.6, s.y - 2.8 + k * 0.8).stroke({ color: 0x4a4a5a, width: 0.6, alpha: 0.8 });
       } else if (p.kind === 'drive') {
         const a = worldToScreen(p.x - 0.5, p.y - 0.5), b2 = worldToScreen(p.x + 0.5, p.y - 0.5), c2 = worldToScreen(p.x + 0.5, p.y + 0.5), d2 = worldToScreen(p.x - 0.5, p.y + 0.5);
         ground.poly([a.x, a.y, b2.x, b2.y, c2.x, c2.y, d2.x, d2.y]).fill({ color: 0x77766c, alpha: 0.95 });

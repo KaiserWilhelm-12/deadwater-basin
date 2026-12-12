@@ -113,6 +113,7 @@ export const LOOT_BY_KIND: Record<string, LootRow[]> = {
   drugstore: [['bandage', 7, 1, 3], ['painkillers', 3, 1, 2], ['rag', 3, 1, 2], ['water', 2, 1, 1], ['canned', 1, 1, 1]],
   convenience: [['canned', 7, 1, 3], ['water', 7, 1, 3], ['matches', 2, 1, 3], ['rag', 1, 1, 2], ['painkillers', 0.6, 1, 1]],
   parking: [['fuel', 4, 1, 2], ['scrap', 3, 1, 3], ['rag', 2, 1, 2], ['water', 1, 1, 1]],
+  holdout: [['water', 6, 1, 3], ['canned', 6, 1, 3], ['planks', 3, 1, 2], ['nails', 3, 5, 15], ['bandage', 2, 1, 2], ['matches', 2, 1, 2], ['rag', 2, 1, 3]], // someone stockpiled and dug in
   construction: [['planks', 6, 2, 4], ['nails', 5, 8, 20], ['scrap', 4, 1, 3], ['fuel', 1.5, 1, 1], ['crowbar', 0.6, 1, 1], ['hammer', 0.8, 1, 1]],
 };
 

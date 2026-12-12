@@ -1,7 +1,7 @@
 export const MAP_SIZE = 64;
 /** Pave: walkable hard ground that is not road (sidewalk, plaza, parking lot, building site); its biome code says which. */
 export enum Tile { Grass = 0, Road = 1, Water = 2, Wall = 3, Floor = 4, Obstacle = 5, Window = 6, Pave = 7 }
-export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive' | 'furn' | 'rug' | 'corpse' | 'blood' | 'fence' | 'spr' | 'porch' | 'signal' | 'debris' | 'weeds';
+export type PropKind = 'lamp' | 'pole' | 'bin' | 'car' | 'litter' | 'puddle' | 'tree' | 'rock' | 'hedge' | 'mailbox' | 'drive' | 'furn' | 'rug' | 'corpse' | 'blood' | 'fence' | 'spr' | 'porch' | 'signal' | 'debris' | 'weeds' | 'note';
 export interface Prop { kind: PropKind; x: number; y: number; r: number; v: number }
 
 export interface Building {

@@ -1,4 +1,5 @@
 import type { Building } from './map';
+import { fateOf, type Fate } from './story';
 
 /** Sprite names (from the Blender prop kit) a furnishing can use. Prop.v on a 'furn' prop indexes this list. */
 export const FN = ['bed', 'bed_double', 'wardrobe', 'dresser', 'nightstand', 'sofa', 'armchair', 'tv_stand', 'bookshelf', 'counter0', 'counter1', 'counter2', 'sink_counter', 'stove', 'fridge', 'washer', 'table', 'chair', 'desk', 'locker', 'metal_shelf', 'goods_shelf', 'register', 'crate', 'boxes', 'water_jugs', 'workbench', 'filing', 'toilet', 'vanity', 'bathtub', 'plant', 'floor_lamp', 'piano', 'cot', 'stove_wood', 'rug_round', 'trash_bag_pile', 'tool_chest'] as const;
@@ -16,7 +17,23 @@ function h32(a: number, b: number, c = 0): number {
  * Solid items stand against the north and west walls (the door is on the south wall, so doorways stay clear); rugs are flat and walkable.
  * Houses are split by their partition into a kitchen/living side and a bedroom/bath side; shops, warehouses and workplaces get their own sets.
  */
-export function furnishing(b: Building): Furn[] {
+export function furnishing(b: Building): Furn[] { return afterFate(b, furnish(b)); }
+
+/** Decorative pieces a fate swaps out (never searchable furniture, so container ids and loot stay where they were): packing boxes
+ * and bags where people left in a hurry, cots, water jugs and supplies where they dug in, rubbish where others went through. */
+const SWAPPABLE = new Set(['sofa', 'armchair', 'plant', 'floor_lamp', 'tv_stand', 'piano', 'chair']);
+const SWAP: Partial<Record<Fate, [number, readonly (typeof FN)[number][]]>> = {
+  fled: [0.5, ['boxes', 'trash_bag_pile', 'boxes']],
+  holdout: [0.8, ['cot', 'water_jugs', 'boxes', 'trash_bag_pile', 'water_jugs']],
+  ransacked: [0.35, ['trash_bag_pile', 'boxes']],
+};
+function afterFate(b: Building, out: Furn[]): Furn[] {
+  const sw = SWAP[fateOf(b)]; if (!sw) return out;
+  const id = b.id ?? b.x * 31 + b.y;
+  return out.map((f, k) => !f.rug && SWAPPABLE.has(FN[f.type]) && h32(id, k, 77) < sw[0] ? { ...f, type: I(sw[1][Math.floor(h32(id, k, 78) * sw[1].length)]) } : f);
+}
+
+function furnish(b: Building): Furn[] {
   const out: Furn[] = [];
   if (b.w < 6 || b.h < 5) return out;
   const id = b.id ?? b.x * 31 + b.y, dtn = b.floors !== undefined, kind = dtn && (b.kind === 'drugstore' || b.kind === 'convenience') ? 'shop' : b.kind ?? 'house';

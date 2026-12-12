@@ -47,6 +47,8 @@ export interface Hud {
   /** The dashboard while driving (speed m/s, signed; fuel and tank in fuel units; conditions 0..100). */
   drive: { name: string; speed: number; fuel: number; tank: number; engine: number; body: number; state: EngineState } | null;
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
+  /** A note being read: shown until the player walks away from it or closes it. */
+  note: { title: string; text: string } | null;
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
   crate: { id: number; items: Partial<Record<ItemId, number>>; kind: string } | null; grid: boolean; nearFire: boolean; sky: string; temp: number; warmth: number; season: string; day28: number;
@@ -56,7 +58,7 @@ export interface MapInfo {
   player: () => { x: number; y: number; fx: number; fy: number }; seen: () => Record<string, 1>; cars: () => { x: number; y: number }[]; attribution: string;
 }
 export interface Controller {
-  toggleMute(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; reload(): void; pedal(which: 'throttle' | 'brake' | 'handbrake', on: boolean): void; engine(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
+  toggleMute(): void; closeNote(): void; use(id: ItemId): void; equip(w: WeaponId): void; craft(id: string, n?: number): void; cancel(): void; reload(): void; pedal(which: 'throttle' | 'brake' | 'handbrake', on: boolean): void; engine(): void; toggleSneak(): void; cycleQuality(): void; interact(): void; attackHeld(on: boolean): void; restart(): void; mapInfo(): MapInfo;
   create(ch: Character): void; take(cid: number, id: ItemId): void; crateMove(id: ItemId, toCrate: boolean): void; drop(id: ItemId): void;
 }
 
@@ -146,6 +148,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
   let slowN = 0, dyn = 1, wasCreating = false, wasDriving = false, engineOn = false, fireT = 0, bashT = 0, lastBarHp = 0, lastBarN = 0;
   let acc = 0, frames = 0, fpsAcc = 0, fps = 0, hudAcc = 0, saveAcc = 0, toastId = 0;
   let toasts: { id: number; text: string; t: number }[] = [];
+  let reading: { title: string; text: string; x: number; y: number } | null = null;
   let cmdQ: Command | null = null; // the HUD's last command, handed to the sim on the next tick (so actions start inside the tick)
   let interactQ = false, flash = 0, lastX = s.player.x, lastY = s.player.y, stride = 0, groanT = 6;
   const toast = (text: string) => { toasts = [...toasts.slice(-3), { id: toastId++, text, t: 3 }]; };
@@ -166,6 +169,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     cycleQuality: () => { const k = Object.keys(PRESETS); store.setItem(QUALITY_KEY, k[(k.indexOf(quality) + 1) % k.length]); persist(); location.href = location.pathname; }, // reload applies the new resolution; the save is written first
     toggleSneak: () => { input.sneakTouch = !input.sneakTouch; },
     interact: () => { interactQ = true; },
+    closeNote: () => { reading = null; },
     attackHeld: (on) => { input.touchAttack = on; },
     mapInfo: () => ({ img: mapImg, size: map.size, places: map.places ?? [], player: () => ({ x: s.player.x, y: s.player.y, fx: s.player.fx, fy: s.player.fy }), seen: () => s.seen ?? {}, cars: () => s.cars, attribution: map.attribution ?? '' }),
     create: (ch) => { s = createState(map, (Date.now() & 0x7fffffff) | 1, ch); applyBarricades(s, map); creating = false; toasts = []; ents.reset(); baseLayer.reset(); setLook(); },
@@ -195,6 +199,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         const txt = Object.entries(e.items).map(([k, n]) => `${n}x ${k}`).join(', ');
         toast(txt ? `Found ${txt}` : 'Empty');
       } else if (e.t === 'msg') toast(e.text);
+      else if (e.t === 'note') { reading = e; sfx.loot(); }
       else if (e.t === 'act' && e.phase === 'done') sfx.use();
       else if (e.t === 'car') { if (e.e === 'door') sfx.carDoor(); else if (e.e === 'start') sfx.carCrank(); else if (e.e === 'stall') sfx.carStall(); else if (e.e === 'stop') sfx.carStop(); else if (e.e === 'crash') { sfx.carCrash(e.power); flash = Math.max(flash, 0.15 * e.power); } else if (e.e === 'brake') sfx.carSkid(e.power); }
       else if (e.t === 'shot') { ents.tracer(e.x0, e.y0, e.x1, e.y1); sfx.shot(); pAnim.trigger('shot'); }
@@ -326,6 +331,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
+        note: reading && Math.hypot(reading.x - p.x, reading.y - p.y) < 2 ? { title: reading.title, text: reading.text } : (reading = null),
         container: (() => { const c = containerNear(s, map); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
     }
