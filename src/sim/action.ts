@@ -11,6 +11,7 @@ import { planFish, planForage, xpGain } from './homestead';
 import { planTap } from './utilities';
 import { planReload } from './combat';
 import type { GameEvent, GameState } from './state';
+import { freshness, SPOILED } from './spoil';
 
 export type ActKind = 'eat' | 'drink' | 'pills' | 'bandage' | 'splint' | 'craft' | 'cook' | 'search' | 'repair' | 'refuel' | 'build' | 'place' | 'plant' | 'forage' | 'fish' | 'tap' | 'enter' | 'reload';
 /** What started the action; re-planned at completion, so the world may have changed in between. */
@@ -102,10 +103,11 @@ export function planUse(s: GameState, m: GameMap | undefined, id: ItemId): Plan 
       kind: drink ? 'drink' : 'eat', label: `${drink ? 'Drinking' : 'Eating'} ${ITEM_NAMES[id].toLowerCase()}`, secs: def.secs ?? 2,
       apply: () => {
         if (id === 'soup' || id === 'stew' || id === 'grilled') p.warmth = Math.min(100, (p.warmth ?? 100) + 25); // a hot meal warms you
-        if (e.hunger) p.hunger = Math.min(100, p.hunger + e.hunger);
-        if (e.thirst) p.thirst = Math.min(100, p.thirst + e.thirst);
-        if (e.hp) p.hp = Math.min(TUNING.playerMaxHp, p.hp + e.hp);
-        take(); return [used()];
+        const f = freshness(s, id), k = f === 'fresh' ? { food: 1, hp: 0 } : SPOILED[f]; // stale food feeds less; rotten food makes you sick
+        if (e.hunger) p.hunger = Math.min(100, p.hunger + e.hunger * k.food);
+        if (e.thirst) p.thirst = Math.min(100, p.thirst + e.thirst * k.food);
+        p.hp = Math.min(TUNING.playerMaxHp, p.hp + (e.hp ?? 0) + k.hp);
+        take(); return f === 'rotten' ? [used(), msg('That was rotten. Your stomach turns')] : [used()];
       },
     };
   }

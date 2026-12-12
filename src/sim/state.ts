@@ -72,6 +72,8 @@ export interface GameState {
   /** Whether the mains power and water have already been announced as failed. */ util?: { power: boolean; water: boolean };
   npcs?: import('./npc').Npc[]; npcSectors?: Record<number, 1>;
   fires: Fire[]; crates: Crate[]; plots: Plot[];
+  /** Perishable food held (sim/spoil.ts): per kind, how many and their average age in seconds. Optional: old saves start fresh. */
+  food?: Partial<Record<ItemId, { n: number; age: number }>>;
   /** Weapon condition 0..1 by id. */
   cond: Partial<Record<string, number>>;
   /** Region maps: id of the map this save belongs to, and the chunks already populated (containers, infected, cars are made when the player first nears a chunk). */

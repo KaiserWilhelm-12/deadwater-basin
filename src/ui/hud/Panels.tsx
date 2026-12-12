@@ -51,7 +51,7 @@ function Items({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
           {rows.map((id) => {
             const d = ITEMS[id], n = hud.inv[id] ?? 0, c = hud.cond[id];
             return (
-              <ItemRow key={id} id={id} n={n} meta={`${(d.w * n).toFixed(1)} kg${c !== undefined ? ` · ${Math.round(c * 100)}% condition` : ''}`}>
+              <ItemRow key={id} id={id} n={n} meta={`${(d.w * n).toFixed(1)} kg${c !== undefined ? ` · ${Math.round(c * 100)}% condition` : ''}${hud.spoil[id] ? ` · ${hud.spoil[id]}` : ''}`}>
                 {d.cat === 'weapon' && <button className={`dw-btn small${hud.weapon === id ? ' on' : ''}`} onClick={() => ctl().equip(id as WeaponId)}>{hud.weapon === id ? 'In hand' : 'Equip'}</button>}
                 {(d.cat === 'food' || d.cat === 'drink' || d.cat === 'medical') && b(d.cat === 'medical' ? 'Treat' : d.cat === 'drink' ? 'Drink' : 'Eat', () => ctl().use(id))}
                 {(d.cat === 'placeable' || d.cat === 'seed' || id === 'fuel' || id === 'repair') && b('Place', () => ctl().use(id))}

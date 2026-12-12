@@ -16,6 +16,7 @@ import { atkMoveMult, startAttack, tickAttack } from './combat';
 import { cullFar, freeSpot, GameEvent, GameState, seedAround, spawnZombie } from './state';
 import { playerNoise, updateZombie } from './zombie';
 import { noteFor, noteNear } from './story';
+import { tickSpoil } from './spoil';
 
 export interface StepInput {
   /** World-space move vector, length 0..1. */
@@ -114,7 +115,7 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
   const slow = p.act && MOBILE.has(p.act.kind) ? 0.7 : 1; // eating on the move: a walk, no sprint
   if (slow < 1 && mag0 > slow) { input = { ...input, mx: (input.mx / mag0) * slow, my: (input.my / mag0) * slow }; }
   const mag = Math.min(1, Math.hypot(input.mx, input.my));
-  tickNpcs(s, m, dt, ev); tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev);
+  tickNpcs(s, m, dt, ev); tickHome(s, dt, ev); tickWeather(s, m, dt, ev); tickUtilities(s, ev); tickSpoil(s, dt);
   const driving = tickBase(s, m, input.drive ?? NO_DRIVE, dt, ev);
   const k = 1 - Math.exp(-TUNING.playerAccel * dt), tx = driving ? 0 : input.mx, ty = driving ? 0 : input.my;
   p.vx = (p.vx ?? 0) + (tx - (p.vx ?? 0)) * k; p.vy = (p.vy ?? 0) + (ty - (p.vy ?? 0)) * k;

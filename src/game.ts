@@ -11,6 +11,7 @@ import { FRONT_RANGE_SEED } from './sim/regionSeed';
 import { buildMapImage } from './regionmap';
 import { inSafehouse } from './sim/base';
 import { Character, createState, loadSave, GameState, repairPositions, serialize } from './sim/state';
+import { freshness } from './sim/spoil';
 import { capacity, carried, Command, containerNear, darkness, dayNumber, dropItem, equip, step, takeFrom } from './sim/step';
 import { powerOn } from './sim/utilities';
 import { airTemp, fogAt, precip, skyAt } from './sim/weather';
@@ -47,6 +48,8 @@ export interface Hud {
   /** The dashboard while driving (speed m/s, signed; fuel and tank in fuel units; conditions 0..100). */
   drive: { name: string; speed: number; fuel: number; tank: number; engine: number; body: number; state: EngineState } | null;
   body: { wounds: { part: string; kind: string; dressed: boolean; bleeding: boolean; splinted: boolean }[]; infection: number; numb: boolean };
+  /** Pack food that has turned (sim/spoil.ts): absent when fresh. */
+  spoil: Partial<Record<ItemId, 'stale' | 'rotten'>>;
   /** A note being read: shown until the player walks away from it or closes it. */
   note: { title: string; text: string } | null;
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
@@ -331,6 +334,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, wet: p.wet ?? 0, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
+        spoil: (() => { const o: Hud['spoil'] = {}; for (const id of Object.keys(s.food ?? {}) as ItemId[]) { const f = freshness(s, id); if (f !== 'fresh' && (s.inv[id] ?? 0) > 0) o[id] = f; } return o; })(),
         note: reading && Math.hypot(reading.x - p.x, reading.y - p.y) < 2 ? { title: reading.title, text: reading.text } : (reading = null),
         container: (() => { const c = containerNear(s, map); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
