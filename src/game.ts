@@ -306,7 +306,8 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
     atmos.setGrid(powerOn(s));
     atmos.setWeather(precip(s), skyAt(s) === 'snow');
     atmos.update(frameDt, dk, world, p.x, p.y, s.generators);
-    sfx.setNight(dk); sfx.setRain(Math.min(1, precip(s)));
+    { const roof = p.driving || buildingAtTile(map, p.x, p.y) ? 1 : 0, sky = skyAt(s); // walls and a roof damp the weather outside
+      sfx.setNight(dk, sky === 'rain' || sky === 'snow' ? 0.8 : sky === 'cloudy' ? 0.3 : 0, roof); sfx.setRain(Math.min(1, precip(s)) * (roof ? 0.35 : 1)); }
     flash = Math.max(0, flash - frameDt);
     if (flash > 0) night.rect(0, 0, app.screen.width, app.screen.height).fill({ color: 0xaa0000, alpha: flash });
     ui.clear();

@@ -81,12 +81,13 @@ export class Sfx {
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.8, this.ctx.currentTime, 0.05);
   }
 
-  /** 0 day..1 night: the wind rises after dark. */
-  setNight(dark: number) {
+  /** 0 day..1 night: the wind rises after dark, and with a storm (0..1); `muffle` 0..1 damps it indoors. */
+  setNight(dark: number, storm = 0, muffle = 0) {
     this.dark = dark;
     if (!this.ctx) return;
-    if (this.windS) this.windS.gain.setTargetAtTime(0.12 + dark * 0.2, this.ctx.currentTime, 1);
-    else if (!this.bufs.wind) this.wind.gain.setTargetAtTime(0.03 + dark * 0.05, this.ctx.currentTime, 1);
+    const k = Math.max(dark, storm) * (1 - 0.6 * muffle), q = 1 - 0.5 * muffle;
+    if (this.windS) this.windS.gain.setTargetAtTime((0.12 + k * 0.2) * q, this.ctx.currentTime, 1);
+    else if (!this.bufs.wind) this.wind.gain.setTargetAtTime((0.03 + k * 0.05) * q, this.ctx.currentTime, 1);
   }
 
   /** Car engine bed: call each frame while driving (speed 0..1 rides pitch and level), or with on=false to cut it. */
