@@ -37,6 +37,8 @@ describe('zombie senses', () => {
     const s = fresh();
     spawnZombie(s, 8.5, 4.5);
     step(s, map, idle);
+    expect(s.zombies[0].mode).not.toBe('chase'); // it takes a moment to make out a figure standing still five tiles off
+    run(s, 3);
     expect(s.zombies[0].mode).toBe('chase');
     // player vanishes behind a wall out of sight: teleport inside building (2,2) interior
     s.player.x = 4.5; s.player.y = 3.5;

@@ -23,6 +23,9 @@ export interface Zombie {
   noPath?: boolean;
   /** A window it is trying to break to reach the player, and how long it has been hitting it. */
   win?: Vec | null; smash?: number; stuck?: number;
+  /** Sight awareness 0..1 (1 = it has made the player out and gives chase); the loudness of the lead it is following; the last
+   * known spot it searches around and how many search points are left. */
+  aware?: number; hs?: number; lx?: number; ly?: number; sk?: number;
 }
 export interface Container { id: number; x: number; y: number; looted: boolean; items: Partial<Record<ItemId, number>>; /** Index into FN when this is a piece of furniture (fridge, dresser ...) rather than a loose crate. */ f?: number; /** The player took some of it: kept through far culling, since reseeding would refill it. */ touched?: boolean }
 /** A blocked doorway. `door` ones are just a shut door (cheap to break, no planks); the rest are boarded up. */

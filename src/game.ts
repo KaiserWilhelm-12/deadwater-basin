@@ -266,8 +266,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
       r.g.alpha += (target - r.g.alpha) * (1 - Math.exp(-10 * frameDt));
       const nr = cw.nearOf(r.b); if (nr) { const na = 1 - (1 - r.g.alpha) * 0.85; for (const n of nr) n.alpha = na; } // near walls ghost out with the roof
     }
-    let near: number | null = null, nd = 1.4;
-    for (const c of s.containers) { const d = Math.hypot(c.x - p.x, c.y - p.y); if (!c.looted && d <= nd) { near = c.id; nd = d; } }
+    const near = containerNear(s, map)?.id ?? null; // the same reach and line-of-sight rule the interact button uses
     ents.sync(s, roofs, frameDt, near, ip);
     baseLayer.update(s, roofs, ip);
     pPuppet.container.visible = !p.driving; // the driver is inside the car
@@ -327,7 +326,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
         crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
-        container: (() => { const c = containerNear(s); return c ? { id: c.id, items: { ...c.items } } : null; })(),
+        container: (() => { const c = containerNear(s, map); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });
     }
     perf.js.push(performance.now() - tf0); if (perf.js.length > 4000) { perf.js.splice(0, 2000); perf.sim.splice(0, 4000); }

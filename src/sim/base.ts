@@ -140,6 +140,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
   const bar = nearest(s.barricades, p.x, p.y, 1.5);
   if (bar) {
     s.barricades = s.barricades.filter((x) => x !== bar); setTile(m, Math.floor(bar.x), Math.floor(bar.y), (bar.under ?? Tile.Floor) as Tile);
+    s.noises.push({ x: bar.x, y: bar.y, r: bar.door ? TUNING.doorNoise : TUNING.prybarNoise, t: 0.4 }); // hinges creak; prying planks off is louder
     if (bar.door) ev.push(msg('Door opened'));
     else if (bar.wall) { s.inv.planks = have(s, 'planks') + 2; ev.push(msg('Wall taken down')); }
     else { s.inv.planks = have(s, 'planks') + 1; ev.push(msg('Barricade removed')); }
@@ -155,7 +156,7 @@ export function interactBase(s: GameState, m: GameMap, ev: GameEvent[]): boolean
     const inBox = (o: { x: number; y: number }) => Math.abs(o.x - d.cx) < 0.9 && Math.abs(o.y - d.cy) < 0.9;
     if (inBox(p) || s.zombies.some(inBox)) { ev.push(msg('Something is in the doorway')); return true; }
     s.barricades.push({ id: s.nextId++, x: d.cx, y: d.cy, hp: TUNING.doorHp, door: true });
-    setTile(m, d.tx, d.ty, Tile.Obstacle); ev.push(msg('Door closed')); return true;
+    setTile(m, d.tx, d.ty, Tile.Obstacle); s.noises.push({ x: d.cx, y: d.cy, r: TUNING.doorNoise, t: 0.4 }); ev.push(msg('Door closed')); return true;
   }
   const cb = claimable(s, m);
   if (cb) { s.safehouse = { x: cb.x, y: cb.y }; ev.push(msg('Safehouse claimed. Rest behind the barricade to recover')); return true; }

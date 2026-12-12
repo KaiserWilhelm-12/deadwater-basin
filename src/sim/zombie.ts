@@ -12,6 +12,7 @@ import { GAIT_NOISE, gaitOf } from './gait';
 import { rand, randRange } from './rng';
 import { GameEvent, GameState, Zombie } from './state';
 import type { Vec } from './iso';
+import { precip } from './weather';
 
 const isNight = (t: number) => { const p = (t % TUNING.dayLength) / TUNING.dayLength; return p > 0.65; };
 export const sightRange = (t: number) => (isNight(t) ? TUNING.sightNight : TUNING.sightDay);
@@ -22,13 +23,49 @@ export function playerNoise(moveMag: number, p?: { skills?: { stealth: { lvl: nu
   return p ? base * FX.noiseMul(p.skills?.stealth.lvl ?? 0) * (hasTrait(p, 'clumsy') ? 1.3 : 1) * (hasTrait(p, 'quiet') ? 0.8 : 1) : base;
 }
 
-function hear(s: GameState, m: GameMap, z: Zombie, moveMag: number) {
-  const src = [{ x: s.player.x, y: s.player.y, r: playerNoise(moveMag, s.player) }, ...s.noises];
-  for (const n of src) {
-    const d = Math.hypot(n.x - z.x, n.y - z.y);
-    const r = losClear(m, z.x, z.y, n.x, n.y) ? n.r : n.r * 0.7; // walls muffle
-    if (d <= r && z.mode !== 'chase') { z.mode = 'investigate'; z.tx = n.x; z.ty = n.y; z.timer = 10; z.path = []; return; }
+/** Per-infected keenness, 0.85..1.15, stable for its id: some hear or see a little better than others. */
+export const keen = (id: number, k: number) => 0.85 + 0.3 * ((Math.imul(id + 1, 2654435761) ^ Math.imul(k, 40503)) >>> 0) / 4294967296;
+
+/** Steady rain masks distant sound and veils sight (0..1 of the effect). */
+const RAIN_DULL = 0.3;
+/**
+ * Hearing: the loudest noise it can make out (radius past distance; walls muffle, rain masks) sends it to investigate. It hears
+ * a direction and a rough distance, not a position: the spot it walks to is off by more the farther away the sound was. While a
+ * fresh lead is being followed, only a clearly louder sound takes it elsewhere.
+ */
+function hear(s: GameState, m: GameMap, z: Zombie, moveMag: number, wet: number) {
+  const k = keen(z.id, 2) * (1 - RAIN_DULL * wet);
+  let bx = 0, by = 0, bd = 0, best = 0;
+  const consider = (x: number, y: number, r: number) => {
+    const d = Math.hypot(x - z.x, y - z.y); if (d > r * k) return;
+    const score = (losClear(m, z.x, z.y, x, y) ? r : r * 0.7) * k - d;
+    if (score > best) { best = score; bx = x; by = y; bd = d; }
+  };
+  consider(s.player.x, s.player.y, playerNoise(moveMag, s.player));
+  for (const n of s.noises) consider(n.x, n.y, n.r);
+  if (best <= 0) return;
+  if ((z.mode === 'investigate' || z.mode === 'search') && z.timer > 6 && best <= (z.hs ?? 0) + 1.5) return; // still on a fresh lead
+  const err = Math.min(4, bd * 0.25), a = rand(s) * Math.PI * 2;
+  let tx = bx + Math.cos(a) * err, ty = by + Math.sin(a) * err;
+  if (isBlocked(m, tx, ty)) { tx = bx; ty = by; }
+  z.mode = 'investigate'; z.tx = tx; z.ty = ty; z.timer = 10; z.hs = best; z.path = []; z.noPath = false;
+}
+
+/** Sight builds awareness (0..1) rather than flipping straight to a chase: fast up close, in daylight and at a moving target, slowly at the edge of sight. */
+export function sightGain(d: number, range: number, moveMag: number): number {
+  if (d < 1.6) return Infinity; // within arm's reach: noticed at once
+  const near = Math.max(0, 1 - d / range), motion = moveMag > 0.75 ? 1.3 : moveMag > 0.45 ? 1 : moveMag > 0.05 ? 0.55 : 0.4;
+  return (0.35 + 3.2 * near * near) * motion;
+}
+/** Search points walked around the last known spot before giving up. */
+const SEARCH_POINTS = 3;
+function nextSearchPoint(s: GameState, m: GameMap, z: Zombie) {
+  const cx = z.lx ?? z.x, cy = z.ly ?? z.y;
+  for (let i = 0; i < 6; i++) {
+    const a = rand(s) * Math.PI * 2, r = 1.5 + rand(s) * 3, x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+    if (!isBlocked(m, x, y) && losClear(m, cx, cy, x, y)) { z.tx = x; z.ty = y; z.path = []; z.noPath = false; z.sk = (z.sk ?? 1) - 1; return; }
   }
+  z.sk = 0;
 }
 
 const GOLDEN = 0.6180339887;
@@ -78,16 +115,18 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     }
     return;
   }
-  const d = Math.hypot(p.x - z.x, p.y - z.y);
-  const sees = !s.dead && d <= sightRange(s.time) && losClear(m, z.x, z.y, p.x, p.y);
+  const d = Math.hypot(p.x - z.x, p.y - z.y), wet = precip(s);
+  const range = sightRange(s.time) * keen(z.id, 1) * (1 - RAIN_DULL * wet) * (isCrawler(z.id) ? 0.7 : 1); // a crawler's eyes are near the ground
+  const sees = !s.dead && d <= range && losClear(m, z.x, z.y, p.x, p.y);
+  z.aware = sees ? Math.min(1, (z.aware ?? 0) + sightGain(d, range, moveMag) * dt) : Math.max(0, (z.aware ?? 0) - 0.2 * dt);
 
-  if (sees) {
+  if (sees && (z.aware >= 1 || z.mode === 'chase')) {
     if (z.mode !== 'chase') ev.push({ t: 'alert', x: z.x, y: z.y });
-    z.mode = 'chase'; z.timer = 6;
+    z.mode = 'chase'; z.timer = 6; z.lx = p.x; z.ly = p.y;
     const slot = chaseSlot(m, z, p.x, p.y, d); z.tx = slot.x; z.ty = slot.y;
-  }
-  else if (z.mode === 'chase') { z.mode = 'search'; z.timer = 6; } // lost sight: go to last seen spot
-  if (!s.dead) hear(s, m, z, moveMag);
+  } else if (sees && z.aware >= 0.3) { z.mode = 'investigate'; z.tx = p.x; z.ty = p.y; z.timer = Math.max(z.timer, 4); z.hs = 99; } // a glimpse: turn and shuffle closer to make it out
+  else if (z.mode === 'chase') { z.mode = 'search'; z.timer = 14; z.sk = SEARCH_POINTS; z.tx = z.lx ?? z.tx; z.ty = z.ly ?? z.ty; z.path = []; } // lost sight: the last place it saw them, then around it
+  if (!s.dead && z.mode !== 'chase') hear(s, m, z, moveMag, wet);
 
   z.timer -= dt;
   if (z.mode !== 'idle' && z.timer <= 0) { z.mode = 'idle'; z.timer = randRange(s, 2, 5); z.path = []; }
@@ -102,7 +141,11 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
     }
   }
   const dist = Math.hypot(z.tx - z.x, z.ty - z.y);
-  if (dist < 0.5) { if (z.mode === 'investigate') { z.mode = 'search'; z.timer = 3; } return attack(s, m, z, d, ev); }
+  if (dist < 0.5) {
+    if (z.mode === 'investigate') { z.mode = 'search'; z.timer = 8; z.sk = SEARCH_POINTS - 1; z.lx = z.tx; z.ly = z.ty; } // nothing here: look around
+    if (z.mode === 'search' && (z.sk ?? 0) > 0) nextSearchPoint(s, m, z);
+    return attack(s, m, z, d, ev);
+  }
 
   let gx = z.tx, gy = z.ty;
   if (!walkClear(m, z.x, z.y, z.tx, z.ty)) { // steer by walkability, not sight (water/obstacles block bodies, not eyes)
@@ -111,6 +154,7 @@ export function updateZombie(s: GameState, m: GameMap, z: Zombie, dt: number, mo
       const found = findPath(m, z.x, z.y, z.tx, z.ty);
       z.path = found ?? []; z.noPath = !found;
       if (!found && z.mode !== 'idle' && !z.win) z.win = nearestWindow(m, z.x, z.y, 10);
+      if (!found && z.mode !== 'chase') z.timer = Math.min(z.timer, 2); // a sound it cannot reach: lose interest soon
       z.repathT = found ? 0.5 + rand(s) * 0.4 : 1.2 + rand(s) * 0.6; // walled off (barricade): do not re-run a failing search every tick
     }
     while (z.path.length && Math.hypot(z.path[0].x - z.x, z.path[0].y - z.y) < 0.35) z.path.shift();

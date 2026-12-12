@@ -154,7 +154,7 @@ export const TUNING = {
   zombieHp: 3, zombieDmg: 12, zombieHitCd: 1.0, playerInvuln: 0.7,
   speedWander: 0.35, speedInvestigate: 0.9, speedChase: 1.8, crawlerSpeedMul: 0.4,
   sightDay: 14, sightNight: 7, quietNoise: 2, sneakNoise: 3, walkNoise: 6, runNoise: 14, windup: 0.35,
-  barricadeHp: 14, doorHp: 5, windowNoise: 22, zombieWindowSecs: 3, safehouseRegen: 0.35, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
+  barricadeHp: 14, doorHp: 5, windowNoise: 22, doorNoise: 4, prybarNoise: 8, zombieWindowSecs: 3, safehouseRegen: 0.35, zombieBarricadeDps: 1.4, barricadeReach: 1.15, doorReach: 2.2,
   fireWoodSecs: 300, fireMaxSecs: 900, genFuelSecs: 900, genNoiseR: 30, genNoiseEvery: 5, genLightR: 7,
   /** Speed (m/s) at which the camera is pulled back furthest while driving. */
   carSpeed: 14, carBurn: 1, carFuelCan: 240, carStartFuel: 120, carNoiseR: 45, carNoiseEvery: 0.6, carCount: 3,

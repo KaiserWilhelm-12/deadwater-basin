@@ -3,6 +3,7 @@ import { ITEMS, ItemId, speedFor, TUNING, WeaponId } from './items';
 import { moveMult, tickBody, treat } from './body';
 import { FX, gainXp, hasTrait, Skill, SKILL_NAMES } from './skills';
 import { GameMap, moveWithCollision } from './map';
+import { losClear } from './path';
 import { inSafehouse, interactBase, tickBase, toggleEngine } from './base';
 import { inCar, NO_DRIVE, type DriveInput } from './vehicle';
 import { cancelAct, MOBILE, planUse, runPlan, startAct, tickAct } from './action';
@@ -37,10 +38,10 @@ export function equip(s: GameState, w: WeaponId): void {
   if (w === 'fists' || have(s, w) > 0) s.weapon = w;
 }
 
-/** The unlooted container within reach, if any. */
-export function containerNear(s: GameState): GameState['containers'][number] | null {
+/** The unlooted container within reach, if any; never one on the far side of a wall (a cupboard round a corner). */
+export function containerNear(s: GameState, m?: GameMap): GameState['containers'][number] | null {
   let best = null as GameState['containers'][number] | null, bd = 1.4;
-  for (const c of s.containers) { const d = Math.hypot(c.x - s.player.x, c.y - s.player.y); if (!c.looted && d <= bd) { best = c; bd = d; } }
+  for (const c of s.containers) { const d = Math.hypot(c.x - s.player.x, c.y - s.player.y); if (!c.looted && d <= bd && (!m || losClear(m, s.player.x, s.player.y, c.x, c.y))) { best = c; bd = d; } }
   return best;
 }
 /** Move some of one item from a container into the pack; an emptied container counts as looted. */
@@ -81,7 +82,7 @@ const weightMult = (s: GameState) => { const c = carried(s), cap = capacity(s); 
 function doInteract(s: GameState, m: GameMap, ev: GameEvent[]) {
   if (s.player.driving) { interactBase(s, m, ev); return; }
   if (s.player.act) return; // busy: the progress bar has its own cancel
-  const best = containerNear(s);
+  const best = containerNear(s, m);
   if (best) { startAct(s, m, { t: 'search', cid: best.id }, ev); return; }
   if (interactBase(s, m, ev)) return;
   if (tapAction(s, m)) startAct(s, m, { t: 'tap' }, ev); // the context button names these: DRINK, FISH, FORAGE
