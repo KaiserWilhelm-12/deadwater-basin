@@ -51,7 +51,7 @@ export interface Hud {
   note: { title: string; text: string } | null;
   skills: { id: string; name: string; lvl: number; frac: number }[]; traits: string[]; kg: number; cap: number; cond: Record<string, number | undefined>;
   container: { id: number; items: Partial<Record<ItemId, number>> } | null;
-  crate: { id: number; items: Partial<Record<ItemId, number>>; kind: string } | null; grid: boolean; nearFire: boolean; sky: string; temp: number; warmth: number; season: string; day28: number;
+  crate: { id: number; items: Partial<Record<ItemId, number>>; kind: string } | null; grid: boolean; nearFire: boolean; sky: string; temp: number; warmth: number; /** 0..1 how soaked the clothes are. */ wet: number; season: string; day28: number;
 }
 export interface MapInfo {
   img: HTMLCanvasElement; size: number; places: { kind: string; name: string; x: number; y: number }[];
@@ -330,7 +330,7 @@ export async function startGame(host: HTMLElement, onHud: (h: Hud) => void): Pro
         drive: (() => { const c = p.driving ? s.cars.find((k) => k.id === p.driving) : undefined; return c ? { name: classOf(c).name, speed: c.speed, fuel: c.fuel, tank: classOf(c).tank, engine: engineHp(c), body: c.hp ?? 100, state: engineState(c) } : null; })(),
         body: { wounds: p.wounds.map((w) => ({ part: PART_NAMES[w.part], kind: WOUND_DEF[w.kind].name, dressed: w.dressed, bleeding: isBleeding(w), splinted: !!w.splinted })), infection: p.infection, numb: (p.numb ?? 0) > 0 },
         skills: SKILLS.map((k) => ({ id: k, name: SKILL_NAMES[k], lvl: p.skills[k].lvl, frac: p.skills[k].xp / xpFor(p.skills[k].lvl) })), traits: (p.traits ?? []).map((t) => TRAITS.find((x) => x.id === t)?.name ?? t), kg: carried(s), cap: capacity(s), cond: { ...s.cond },
-        crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
+        crate: (() => { const c = crateNear(s); return c ? { id: c.id, items: { ...c.items }, kind: c.kind } : null; })(), grid: powerOn(s), nearFire: nearFire(s), sky: skyAt(s), temp: Math.round(airTemp(s)), warmth: p.warmth ?? 100, wet: p.wet ?? 0, season: SEASONS[seasonOf(s)], day28: dayOf(s) % 28 + 1,
         note: reading && Math.hypot(reading.x - p.x, reading.y - p.y) < 2 ? { title: reading.title, text: reading.text } : (reading = null),
         container: (() => { const c = containerNear(s, map); return c ? { id: c.id, items: { ...c.items } } : null; })(),
       });

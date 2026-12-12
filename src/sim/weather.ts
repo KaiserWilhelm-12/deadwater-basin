@@ -33,9 +33,13 @@ export const sheltered = (s: GameState, m: GameMap): boolean => !!s.player.drivi
 export function tickWeather(s: GameState, m: GameMap, dt: number, ev: GameEvent[]) {
   const p = s.player, was = p.warmth ?? 100;
   const t = airTemp(s), sky = skyAt(s), out = !sheltered(s, m);
+  // wet clothes: rain soaks through in about a minute and a half outdoors, snow slower; a roof dries them, a fire fastest
+  const soak = out ? (sky === 'rain' ? 1 / 90 : sky === 'snow' ? 1 / 240 : 0) : 0, wet0 = p.wet ?? 0;
+  const wet = (p.wet = Math.max(0, Math.min(1, wet0 + (soak ? soak : -(nearFire(s, 3.2) ? 1 / 40 : out ? 1 / 400 : 1 / 150)) * dt)));
+  const chill = 12 + 6 * wet; // soaked, even a mild day is cold
   let w = was;
-  if (out && t < 12) w -= ((12 - t) * 0.012 + (sky === 'rain' || sky === 'snow' ? 0.18 : 0)) * dt;
-  else w += (out ? 0.15 : 0.6) * dt;
+  if (out && t < chill) w -= ((chill - t) * 0.012 * (1 + wet) + (sky === 'rain' || sky === 'snow' ? 0.18 : 0)) * dt;
+  else w += (out ? 0.15 : 0.6) * (1 - 0.5 * wet) * dt;
   p.warmth = Math.max(0, Math.min(100, w));
   if (p.warmth < 10) p.hp -= 0.25 * dt;
   if (was >= 40 && p.warmth < 40) ev.push({ t: 'msg', text: 'You are getting cold. Find shelter or a fire' });

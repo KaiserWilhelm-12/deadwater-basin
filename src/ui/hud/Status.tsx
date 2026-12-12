@@ -56,6 +56,7 @@ export function moodles(h: Hud): Moodle[] {
   if (h.body.wounds.length) add('hurt', 'hud/injured', 2, `Injured (${h.body.wounds.length})`);
   if (h.hunger < 50) { const s = sev(h.hunger, 15, 30); add('food', 'hud/food', s, word(s, ['Peckish', 'Hungry', 'Starving'])); }
   if (h.thirst < 50) { const s = sev(h.thirst, 15, 30); add('water', 'hud/water', s, word(s, ['Thirsty', 'Parched', 'Dehydrated'])); }
+  if (h.wet > 0.2) { const s = h.wet > 0.8 ? 3 : h.wet > 0.5 ? 2 : 1; add('wet', 'hud/rain', s, word(s, ['Damp', 'Wet', 'Soaked: you lose heat faster'])); }
   if (h.warmth < 70) { const s = sev(h.warmth, 30, 55); add('cold', 'hud/cold', s, word(s, ['Chilly', 'Cold', 'Freezing'])); }
   if (h.stamina < 0.3) { const s = sev(h.stamina * 100, 10, 20); add('sta', 'hud/stamina', s, word(s, ['Winded', 'Out of breath', 'Exhausted'])); }
   if (h.kg > h.cap * 0.85) add('load', 'hud/load', h.kg > h.cap ? 2 : 1, h.kg > h.cap ? 'Overloaded' : 'Heavy load');

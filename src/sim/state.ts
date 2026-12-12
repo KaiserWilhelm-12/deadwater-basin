@@ -55,7 +55,7 @@ export interface Player {
   /** 0..1: sprinting drains it, resting refills it. */
   stamina?: number;
   /** Body: wounds by part, infection 0..1 (1 = death), seconds of painkiller left. */
-  wounds: Wound[]; infection: number; numb?: number; /** Seconds until foraging or fishing can be tried again. */ actCd?: number; /** 0..100, body warmth (cold weather drains it). */ warmth?: number;
+  wounds: Wound[]; infection: number; numb?: number; /** Seconds until foraging or fishing can be tried again. */ actCd?: number; /** 0..1, how soaked the clothes are (sim/weather.ts): wet clothes lose heat faster. */ wet?: number; /** 0..100, body warmth (cold weather drains it). */ warmth?: number;
   name?: string; profession?: string; traits?: string[]; skills: Skills; /** Creator look (layered sprites); older saves keep the numbered survivor look. */ app?: Appearance;
   /** The timed action under way (eating, bandaging, crafting ...). Never saved: a load starts idle, so nothing is half-used. */
   act?: Act;

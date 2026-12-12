@@ -126,9 +126,10 @@ export function step(s: GameState, m: GameMap, input: StepInput, dt = TUNING.dt)
     const car = (x: number, y: number) => s.cars.some((c) => Math.abs(c.x - x) < 4 && Math.abs(c.y - y) < 4 && inCar(c, x, y, 0.3)); // parked cars are solid; already inside one (an old save) walks free
     if (!car(n.x, n.y) || car(p.x, p.y)) { p.x = n.x; p.y = n.y; } else if (!car(n.x, p.y)) p.x = n.x; else if (!car(p.x, n.y)) p.y = n.y;
   }
-  const sprintSecs = TUNING.staminaSprintSecs * FX.staminaMul(p.skills.fitness.lvl) * (hasTrait(p, 'fit') ? 1.3 : 1) * (hasTrait(p, 'lungs') ? 0.6 : 1);
+  const over = 1 + 2 * Math.max(0, carried(s) / capacity(s) - 1); // an overloaded pack winds you faster and you get your breath back slower
+  const sprintSecs = TUNING.staminaSprintSecs * FX.staminaMul(p.skills.fitness.lvl) * (hasTrait(p, 'fit') ? 1.3 : 1) * (hasTrait(p, 'lungs') ? 0.6 : 1) / over;
   if (!driving && vm > 0.8 && st > 0) xp(s, 'fitness', dt * 0.5, ev); else if (!driving && vm > 0.05 && vm < 0.45) xp(s, 'stealth', dt * 0.25, ev);
-  p.stamina = !driving && vm > 0.8 && st > 0 ? Math.max(0, st - dt / sprintSecs) : Math.min(1, st + dt / (vm > 0.3 ? TUNING.staminaRegenSecs * 2 : TUNING.staminaRegenSecs));
+  p.stamina = !driving && vm > 0.8 && st > 0 ? Math.max(0, st - dt / sprintSecs) : Math.min(1, st + dt / ((vm > 0.3 ? TUNING.staminaRegenSecs * 2 : TUNING.staminaRegenSecs) * over));
   if (!driving && mag > 0.05 && !p.atk) { p.fx = input.mx / mag; p.fy = input.my / mag; } // a swing keeps the facing it started with
   if (input.attack && !p.driving) startAttack(s, m, weightMult(s), ev);
   tickAttack(s, m, dt, vm > 0.1, ev);
