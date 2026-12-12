@@ -60,14 +60,14 @@ const nearest = <T extends { x: number; y: number }>(list: T[], x: number, y: nu
   return best;
 };
 
-export type WorldItem = 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn';
-export const WORLD_ITEMS = new Set<WorldItem>(['repair', 'kit', 'wallkit', 'genset', 'fuel', 'campfire', 'crate', 'seed_tomato', 'seed_corn']);
+export type WorldItem = 'repair' | 'kit' | 'wallkit' | 'genset' | 'fuel' | 'campfire' | 'crate' | 'barrel' | 'seed_tomato' | 'seed_corn';
+export const WORLD_ITEMS = new Set<WorldItem>(['repair', 'kit', 'wallkit', 'genset', 'fuel', 'campfire', 'crate', 'barrel', 'seed_tomato', 'seed_corn']);
 
 /** Kit, generator, fuel and repair kit are "used" on the world: checked now, applied (and used up) when the work is done. */
 export function planWorldItem(s: GameState, m: GameMap, id: WorldItem): Plan {
   const p = s.player;
   if (s.dead || have(s, id) <= 0 || p.driving) return { err: '' };
-  if (id === 'campfire' || id === 'crate' || id === 'seed_tomato' || id === 'seed_corn') return planHome(s, m, id);
+  if (id === 'campfire' || id === 'crate' || id === 'barrel' || id === 'seed_tomato' || id === 'seed_corn') return planHome(s, m, id);
   const take = () => { s.inv[id] = have(s, id) - 1; };
   const carp = FX.workTime(p.skills.carpentry.lvl);
   if (id === 'repair') {

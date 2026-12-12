@@ -49,6 +49,7 @@ export const ITEMS = {
   genset: { name: 'Generator', cat: 'placeable', w: 20 },
   campfire: { name: 'Campfire kit', cat: 'placeable', w: 3 },
   crate: { name: 'Storage crate', cat: 'placeable', w: 8 },
+  barrel: { name: 'Rain barrel', cat: 'placeable', w: 6 },
   seed_tomato: { name: 'Tomato seeds', cat: 'seed', w: 0.01 },
   seed_corn: { name: 'Corn seeds', cat: 'seed', w: 0.01 },
   repair: { name: 'Repair kit', cat: 'tool', w: 2 },
@@ -134,6 +135,7 @@ export const RECIPES: Recipe[] = [
   { id: 'campfire', name: 'Campfire kit', needs: { wood: 2 }, makes: { campfire: 1 }, skill: ['carpentry', 0], xp: 2, secs: 3 },
   { id: 'wallkit', name: 'Wall section', needs: { planks: 3, nails: 6 }, makes: { wallkit: 1 }, tools: ['hammer'], skill: ['carpentry', 0], xp: 10, secs: 8 },
   { id: 'crate', name: 'Storage crate', needs: { planks: 4, nails: 8 }, makes: { crate: 1 }, tools: ['hammer'], skill: ['carpentry', 1], xp: 12, secs: 8 },
+  { id: 'barrel', name: 'Rain barrel', needs: { scrap: 3, rag: 2, nails: 4 }, makes: { barrel: 1 }, tools: ['hammer'], skill: ['carpentry', 1], xp: 10, secs: 8 }, // a drum with a cloth funnel
   { id: 'rod', name: 'Fishing rod', needs: { planks: 1, rag: 1, scrap: 1 }, makes: { rod: 1 }, skill: ['fishing', 0], xp: 4, secs: 5 },
   { id: 'soup', name: 'Hot soup', needs: { canned: 1, water: 1 }, makes: { soup: 1 }, station: 'fire', tools: ['pot'], skill: ['cooking', 0], xp: 6, secs: 8 },
   { id: 'grilled', name: 'Grilled fish', needs: { fish: 1 }, makes: { grilled: 1 }, station: 'fire', skill: ['cooking', 0], xp: 5, secs: 6 },

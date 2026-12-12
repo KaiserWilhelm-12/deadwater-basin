@@ -51,7 +51,11 @@ export class BaseLayer {
       const sp = worldToScreen(f.x, f.y); g.position.set(sp.x, sp.y); g.zIndex = f.x + f.y; g.visible = !hidden(f.x, f.y);
       const flame = g.getChildAt(0) as Graphics; flame.visible = f.lit; flame.scale.set(1 + Math.sin(this.t * 13 + f.id) * 0.08, 1 + Math.sin(this.t * 9 + f.id * 2) * 0.14); (g.getChildAt(1) as Graphics).visible = f.lit;
     }
-    for (const [c, g] of this.sync(this.crates, s.crates, drawCrate)) { const sp = worldToScreen(c.x, c.y); g.position.set(sp.x, sp.y); g.zIndex = c.x + c.y; g.visible = !hidden(c.x, c.y); }
+    for (const [c, g] of this.sync(this.crates, s.crates, drawCrate)) {
+      const sp = worldToScreen(c.x, c.y); g.position.set(sp.x, sp.y); g.zIndex = c.x + c.y; g.visible = !hidden(c.x, c.y);
+      const barrel = c.kind === 'barrel'; g.getChildAt(0).visible = !barrel; g.getChildAt(1).visible = barrel;
+      if (barrel) g.getChildAt(2).visible = (c.items.water ?? 0) > 0; // water showing at the brim
+    }
     for (const [p, g] of this.sync(this.plots, s.plots, drawPlot)) {
       const sp = worldToScreen(p.x, p.y); g.position.set(sp.x, sp.y); g.zIndex = p.x + p.y - 0.2; g.visible = !hidden(p.x, p.y);
       const ripe = p.grown >= (p.crop === 'corn' ? 1500 : 1100), stage = Math.min(1, Math.floor((p.grown / (p.crop === 'corn' ? 1500 : 1100)) * 2));
@@ -65,9 +69,15 @@ export class BaseLayer {
       const k = holdSector((g as unknown as { _o?: number })._o ?? -1, hx, hy, CAR_HEADINGS, 0.06); (g as unknown as { _o?: number })._o = k;
       const tex = carFrame(c.id, hx, hy, k);
       if (tex) { // Blender-rendered sprite
-        const sp = g.getChildAt(2) as Sprite; sp.texture = tex; sp.scale.set(CAR_SCALE); sp.tint = CAR_TINTS[c.id % CAR_TINTS.length]; sp.visible = true;
+        const sp = g.getChildAt(2) as Sprite; sp.texture = tex; sp.scale.set(CAR_SCALE); sp.tint = shade(CAR_TINTS[c.id % CAR_TINTS.length], 1 - 0.4 * (1 - (c.hp ?? 100) / 100)); sp.visible = true; // a battered body goes dull and dark
         g.getChildAt(3).visible = false; g.getChildAt(1).visible = true;
       } else if (last === undefined || Math.abs(head - last) > 0.02) { paintCar(g.getChildAt(3) as Graphics, hx, hy, c.id); (g as unknown as { _h?: number })._h = head; } // fallback: redraw the oriented box only when it turns
+      const smoke = g.getChildAt(5) as Graphics, ehp = c.ehp ?? 100, fuming = ehp < 40 && (c.eng === 'running' || c.eng === 'starting');
+      smoke.visible = fuming;
+      if (fuming) { // a failing engine smokes from under the bonnet: three puffs rising and fading, thicker the worse it is
+        smoke.clear(); const f = worldToScreen(hx * 1.7, hy * 1.7), thick = 1 - ehp / 40;
+        for (let i = 0; i < 3; i++) { const ph = (this.t * 0.8 + i / 3 + c.id * 0.37) % 1; smoke.circle(f.x + Math.sin(ph * 6 + i) * 5, f.y - 38 - ph * 60, 6 + ph * 12).fill({ color: ehp < 15 ? 0x6e6e6a : 0xb4b4ae, alpha: (1 - ph) * (0.4 + 0.4 * thick) }); } // light enough to read on a dark road at night
+      }
       const mine = s.player.driving === c.id, lit = mine && c.eng === 'running';
       const hl = g.getChildAt(0); hl.visible = lit; if (lit) { const f = worldToScreen(hx * 4, hy * 4); hl.position.set(f.x, f.y); } // headlight pool ahead of the bumper
       const tail = g.getChildAt(4) as Graphics, brake = mine && (c.braking || c.speed < -0.2);
@@ -113,7 +123,8 @@ function drawCar(): Graphics {
   const sp = new Sprite(); sp.anchor.set(CAR_ANCHOR.x, CAR_ANCHOR.y); sp.visible = false;
   const shadow = new Graphics().ellipse(0, 4, 74, 28).fill({ color: 0x000000, alpha: 0.3 }); shadow.visible = false;
   const tail = new Graphics(); tail.visible = false;
-  g.addChild(lights, shadow, sp, new Graphics(), tail); // the shadow under the sprite, not over it
+  const smoke = new Graphics(); smoke.visible = false;
+  g.addChild(lights, shadow, sp, new Graphics(), tail, smoke); // the shadow under the sprite, not over it
   return g;
 }
 
@@ -147,11 +158,19 @@ function drawFire(): Graphics {
   g.poly([-6, 0, 6, -3, 7, -1, -5, 2]).fill(0x4a3626);
   return g;
 }
+/** A storage crate (child 0) or a rain barrel (child 1, with its water surface as child 2); update() shows the one the object is. */
 function drawCrate(): Graphics {
-  const g = new Graphics();
-  g.poly([-11, -6, 0, -12, 11, -6, 0, 0]).fill(0x9a7a4c); // lid
-  g.poly([-11, -6, 0, 0, 0, 11, -11, 5]).fill(0x7a5c38); g.poly([11, -6, 0, 0, 0, 11, 11, 5]).fill(0x5e4529);
-  g.poly([-11, -6, 0, -12, 11, -6, 0, 0]).stroke({ color: 0x2b1f12, width: 1 }); g.moveTo(-5, -3).lineTo(5, -9).stroke({ color: 0x2b1f12, width: 1, alpha: 0.6 });
+  const g = new Graphics(), crate = new Graphics(), barrel = new Graphics(), water = new Graphics();
+  crate.poly([-11, -6, 0, -12, 11, -6, 0, 0]).fill(0x9a7a4c); // lid
+  crate.poly([-11, -6, 0, 0, 0, 11, -11, 5]).fill(0x7a5c38); crate.poly([11, -6, 0, 0, 0, 11, 11, 5]).fill(0x5e4529);
+  crate.poly([-11, -6, 0, -12, 11, -6, 0, 0]).stroke({ color: 0x2b1f12, width: 1 }); crate.moveTo(-5, -3).lineTo(5, -9).stroke({ color: 0x2b1f12, width: 1, alpha: 0.6 });
+  barrel.ellipse(0, 4, 12, 6).fill({ color: 0x000000, alpha: 0.25 });
+  barrel.rect(-9, -20, 18, 22).fill(0x4a5a60); barrel.rect(0, -20, 9, 22).fill(0x3a474c); // a steel drum, lit from the left
+  for (const y of [-14, -4]) barrel.rect(-9, y, 18, 2).fill(0x2c3538);
+  barrel.ellipse(0, -20, 9, 4.5).fill(0x2c3538); barrel.ellipse(0, -20, 7, 3.4).fill(0x1a2022); // open top under a cloth funnel
+  barrel.moveTo(-9, -20).lineTo(-12, -24).moveTo(9, -20).lineTo(12, -24).stroke({ color: 0xb8ad94, width: 2 });
+  water.ellipse(0, -19.5, 6.5, 3).fill({ color: 0x6a8ea0, alpha: 0.9 }); water.visible = false;
+  g.addChild(crate, barrel, water);
   return g;
 }
 function drawPlot(): Graphics {

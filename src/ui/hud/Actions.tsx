@@ -10,7 +10,7 @@ const CTX: Record<string, [string, boolean?]> = {
   'EXIT CAR': ['Get out'], DRIVE: ['Drive'], START: ['Start generator'], STOP: ['Stop generator'],
   FOLLOW: ['Tell them to follow'], WAIT: ['Tell them to wait'], TALK: ['Talk'], RECRUIT: ['Ask them to join'],
   'ADD WOOD': ['Add wood'], FIRE: ['Fire is burning', false], LIGHT: ['Light fire'], 'NEED WOOD': ['Needs wood', false],
-  HARVEST: ['Harvest'], WATER: ['Water crop'], GROWING: ['Still growing', false], CRATE: ['Open crate'],
+  HARVEST: ['Harvest'], WATER: ['Water crop'], GROWING: ['Still growing', false], CRATE: ['Open crate'], BARREL: ['Fill bottle'],
   OPEN: ['Open door'], CLOSE: ['Close door'], DISMANTLE: ['Take down wall'], REMOVE: ['Remove barricade'],
   SMASH: ['Smash window'], CLAIM: ['Claim safehouse'], DRINK: ['Drink from tap'], FISH: ['Fish'], FORAGE: ['Forage'],
 };

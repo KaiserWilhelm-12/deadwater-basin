@@ -10,6 +10,8 @@ const h32 = (a: number, b: number) => { let h = Math.imul(a ^ 0x9e3779b1, 0x85eb
 /** Chance of [clear, cloudy, rain] per season; winter turns precipitation to snow. */
 const ODDS = [[0.35, 0.3, 0.35], [0.55, 0.3, 0.15], [0.4, 0.35, 0.25], [0.35, 0.3, 0.35]];
 const BASE_C = [10, 24, 8, -6];
+/** Bottles a rain barrel holds. */
+export const BARREL_CAP = 8;
 
 /** The sky in a six-hour block of the day; blocks are stable for a given day number. */
 export function skyAt(s: GameState): Sky {
@@ -49,6 +51,8 @@ export function tickWeather(s: GameState, m: GameMap, dt: number, ev: GameEvent[
   if (out && t < chill) w -= ((chill - t) * 0.012 * (1 + wet) + (sky === 'rain' || sky === 'snow' ? 0.18 : 0)) * dt;
   else w += (out ? 0.15 : 0.6) * (1 - 0.5 * wet) * dt;
   p.warmth = Math.max(0, Math.min(100, w));
+  const catchRate = sky === 'rain' ? 1 / 240 : sky === 'snow' ? 1 / 480 : 0; // rain barrels: a bottle's worth every four minutes of rain, slower as snow melts in
+  if (catchRate) for (const c of s.crates) if (c.kind === 'barrel' && (c.items.water ?? 0) < BARREL_CAP && (c.fill = (c.fill ?? 0) + catchRate * dt) >= 1) { c.fill -= 1; c.items.water = (c.items.water ?? 0) + 1; }
   if (p.warmth < 10) p.hp -= 0.25 * dt;
   if (was >= 40 && p.warmth < 40) ev.push({ t: 'msg', text: 'You are getting cold. Find shelter or a fire' });
   if (was >= 10 && p.warmth < 10) ev.push({ t: 'msg', text: 'Freezing: you are losing health' });

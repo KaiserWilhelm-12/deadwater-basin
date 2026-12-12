@@ -38,8 +38,8 @@ function Items({ hud, ctl }: { hud: Hud; ctl: () => Controller }) {
       </section>)}
     {hud.crate && (
       <section className="hp-box">
-        <div className="dw-label">{hud.crate.kind === 'trunk' ? 'Car trunk' : 'Storage crate'}</div>
-        {!Object.keys(hud.crate.items).length && <p className="hp-empty">Empty. Use Store on pack items below.</p>}
+        <div className="dw-label">{hud.crate.kind === 'trunk' ? 'Car trunk' : hud.crate.kind === 'barrel' ? 'Rain barrel' : 'Storage crate'}</div>
+        {!Object.keys(hud.crate.items).length && <p className="hp-empty">{hud.crate.kind === 'barrel' ? 'Empty. It fills with water when it rains.' : 'Empty. Use Store on pack items below.'}</p>}
         {(Object.entries(hud.crate.items) as [ItemId, number][]).map(([id, n]) => <ItemRow key={id} id={id} n={n}>{b('Take 1', () => ctl().crateMove(id, false))}</ItemRow>)}
       </section>)}
     {!ids.length && <p className="hp-empty">Your pack is empty.</p>}

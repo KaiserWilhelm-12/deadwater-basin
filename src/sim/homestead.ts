@@ -31,7 +31,7 @@ export function xpGain(s: GameState, skill: Skill, amount: number, ev: GameEvent
 export const nearFire = (s: GameState, r = 2.4) => !!s.fires.find((f) => f.lit && dist(f, s.player.x, s.player.y) <= r);
 
 /** Place a campfire, crate or seed bed in front of the player: checked now, set down when the work is done. */
-export function planHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): Plan {
+export function planHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'barrel' | 'seed_tomato' | 'seed_corn'): Plan {
   const p = s.player;
   if (s.dead || have(s, id) <= 0 || p.driving) return { err: '' };
   const x = p.x + p.fx * 1.1, y = p.y + p.fy * 1.1;
@@ -43,6 +43,10 @@ export function planHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 's
     if (tileAt(m, x, y) === Tile.Floor) return { err: 'Not indoors: the smoke' };
     return { kind: 'place', label: 'Setting a campfire', secs: 2, apply: () => { take(); s.fires.push({ id: s.nextId++, x, y, fuel: 0, lit: false }); return [msg('Campfire set. Add firewood, then light it (action button)')]; } };
   }
+  if (id === 'barrel') {
+    if (tileAt(m, x, y) === Tile.Floor) return { err: 'It needs open sky to catch rain' };
+    return { kind: 'place', label: 'Setting up a rain barrel', secs: 3, apply: () => { take(); s.crates.push({ id: s.nextId++, x, y, items: {}, kind: 'barrel', fill: 0 }); return [msg('Rain barrel set. It fills with water when it rains')]; } };
+  }
   if (id === 'crate') return { kind: 'place', label: 'Setting down a crate', secs: 2, apply: () => { take(); s.crates.push({ id: s.nextId++, x, y, items: {} }); return [msg('Crate placed. Open the pack (I) next to it to store things')]; } };
   if (tileAt(m, x, y) !== Tile.Grass) return { err: 'Seeds need open ground' };
   return { kind: 'plant', label: 'Planting', secs: 2.5, apply: () => {
@@ -52,7 +56,7 @@ export function planHome(s: GameState, m: GameMap, id: 'campfire' | 'crate' | 's
     return ev;
   } };
 }
-export const placeHome = (s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'seed_tomato' | 'seed_corn'): GameEvent[] => runPlan(planHome(s, m, id));
+export const placeHome = (s: GameState, m: GameMap, id: 'campfire' | 'crate' | 'barrel' | 'seed_tomato' | 'seed_corn'): GameEvent[] => runPlan(planHome(s, m, id));
 
 /** The thing the action button would do next to a camp fixture, if any. */
 export function homeAction(s: GameState): string | null {
@@ -61,7 +65,8 @@ export function homeAction(s: GameState): string | null {
   if (f) return f.lit ? (have(s, 'wood') ? 'ADD WOOD' : 'FIRE') : have(s, 'wood') || f.fuel > 0 ? 'LIGHT' : 'NEED WOOD';
   const pl = nearest(s.plots, p.x, p.y, 1.6);
   if (pl) return pl.grown >= CROPS[cropSeed(pl.crop)].secs ? 'HARVEST' : have(s, 'water') && pl.watered <= 0 ? 'WATER' : 'GROWING';
-  return nearest(s.crates, p.x, p.y, 1.6) ? 'CRATE' : null;
+  const c = nearest(s.crates, p.x, p.y, 1.6);
+  return c ? (c.kind === 'barrel' ? 'BARREL' : 'CRATE') : null;
 }
 const cropSeed = (crop: ItemId | null) => (crop === 'corn' ? 'seed_corn' : 'seed_tomato');
 
@@ -88,7 +93,13 @@ export function homeInteract(s: GameState, ev: GameEvent[]): boolean {
     else ev.push(msg(seasonOf(s) === 3 ? 'Too cold: nothing grows in winter' : 'Still growing'));
     return true;
   }
-  if (nearest(s.crates, p.x, p.y, 1.6)) { ev.push(msg('Open the pack (I) to store or take items')); return true; }
+  const c = nearest(s.crates, p.x, p.y, 1.6);
+  if (c?.kind === 'barrel') { // a bottle straight from the barrel
+    if ((c.items.water ?? 0) > 0) { c.items.water = (c.items.water ?? 0) - 1; if (!c.items.water) delete c.items.water; s.inv.water = have(s, 'water') + 1; ev.push(msg('Filled a bottle from the rain barrel')); }
+    else ev.push(msg('Empty. It fills when it rains'));
+    return true;
+  }
+  if (c) { ev.push(msg('Open the pack (I) to store or take items')); return true; }
   return false;
 }
 
@@ -107,10 +118,10 @@ export function tickHome(s: GameState, dt: number, ev: GameEvent[]) {
 }
 
 /** Storage within reach: a crate, or the boot of a parked car. Both share one id space. */
-export function crateNear(s: GameState): { id: number; items: Partial<Record<ItemId, number>>; kind: 'crate' | 'trunk' } | null {
+export function crateNear(s: GameState): { id: number; items: Partial<Record<ItemId, number>>; kind: 'crate' | 'barrel' | 'trunk' } | null {
   const p = s.player;
   const c = nearest(s.crates, p.x, p.y, 1.8);
-  if (c) return { id: c.id, items: c.items, kind: 'crate' };
+  if (c) return { id: c.id, items: c.items, kind: c.kind ?? 'crate' };
   if (!p.driving) { const car = nearest(s.cars, p.x, p.y, 2.4); if (car) return { id: car.id, items: (car.trunk ??= {}), kind: 'trunk' }; }
   return null;
 }

@@ -41,7 +41,7 @@ export interface Car {
 }
 export interface Fire { id: number; x: number; y: number; fuel: number; lit: boolean }
 /** Player storage: a crate the player placed; items stay in it. */
-export interface Crate { id: number; x: number; y: number; items: Partial<Record<ItemId, number>> }
+export interface Crate { id: number; x: number; y: number; items: Partial<Record<ItemId, number>>; /** A rain barrel: fills with water when it rains (sim/weather.ts); `fill` is the bottle in progress, 0..1. */ kind?: 'barrel'; fill?: number }
 /** A garden plot: planted crop and its growth in seconds of game time. */
 export interface Plot { id: number; x: number; y: number; crop: ItemId | null; grown: number; watered: number }
 export interface Noise { x: number; y: number; r: number; t: number }

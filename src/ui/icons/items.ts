@@ -57,6 +57,7 @@ const genset: Draw = (p) => {
 };
 const campfire: Draw = (p) => { p.ell(7.5, 6.5, 3.2, 4, 'o'); p.ell(7.5, 7.5, 1.8, 2.6, 'y'); p.px(7, 1, 'o').px(10, 2, 'o').px(5, 3, 'o'); p.line(2, 13, 12, 10, 'b', 2).line(2, 10, 12, 13, 'B', 2); };
 const crate: Draw = (p) => { p.rect(2, 3, 12, 11, 't'); p.rect(2, 3, 12, 1, 'b').rect(2, 13, 12, 1, 'b').rect(2, 3, 1, 11, 'b').rect(13, 3, 1, 11, 'b'); p.line(3, 12, 12, 4, 'b'); };
+const barrel: Draw = (p) => { p.rect(3, 4, 10, 10, 'M'); p.rect(3, 6, 10, 1, 'd').rect(3, 11, 10, 1, 'd'); p.ell(7.5, 4, 5, 1.5, 'u'); p.ell(7.5, 4, 3, 0.8, 'c'); };
 const packet = (pic: Draw): Draw => (p) => { p.rect(3, 2, 10, 12, 'w'); p.rect(3, 2, 10, 2, 'g'); p.rect(4, 12, 8, 1, 'y'); pic(p); };
 export const toolbox: Draw = (p) => { p.rect(5, 3, 6, 1, 'M').rect(5, 3, 1, 3, 'M').rect(10, 3, 1, 3, 'M'); p.rect(2, 6, 12, 8, 'r'); p.rect(2, 6, 12, 2, 'R'); p.rect(7, 8, 2, 2, 'm'); };
 
@@ -66,7 +67,7 @@ export const ITEM_ICONS: Record<string, Draw | Draw[]> = {
   burnt: [fish, (p) => { p.swap({ g: 'k', c: 'B', G: 'k', t: 'k' }); p.px(5, 4, 'g').px(9, 3, 'g').px(7, 2, 'g'); }],
   stew, bandage: roll, splint, antibiotics: pillBottle, painkillers: capsules, ammo,
   bat, knife, axe, crowbar, pistol, rag, scrap, planks, wood: logs, nails, matches, hammer, rod, pot, trowel,
-  wallkit: bricks, kit: barricade, fuel: jerry, genset, campfire, crate,
+  wallkit: bricks, kit: barricade, fuel: jerry, genset, campfire, crate, barrel,
   seed_tomato: packet((p) => { p.disc(7.5, 8, 2.6, 'r'); p.px(7, 5, 'e').px(8, 5, 'e'); }),
   seed_corn: packet((p) => { p.ell(7.5, 8, 1.6, 3.2, 'y'); p.px(5, 10, 'l').px(10, 10, 'l').px(6, 11, 'l').px(9, 11, 'l'); }),
   repair: toolbox,
