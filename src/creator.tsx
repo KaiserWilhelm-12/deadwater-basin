@@ -36,12 +36,12 @@ function Preview({ app, facing }: { app: Appearance; facing: number }) {
   useEffect(() => {
     let dead = false; const a = new Application();
     void a.init({ width: 320, height: 380, backgroundAlpha: 0, antialias: false, resolution: Math.min(2, window.devicePixelRatio || 1), autoDensity: true, preference: 'webgl' }).then(() => {
-      if (dead) { a.destroy(true); return; }
+      if (dead) { a.destroy({ removeView: true }); return; }
       pixi.current = a; host.current?.appendChild(a.canvas as HTMLCanvasElement);
       let t = 0;
       a.ticker.add((tk) => { t += tk.deltaMS / 1000; const f = fig.current; if (f) f.update({ ...NEUTRAL, t }, Math.cos(ang.current), Math.sin(ang.current)); });
     });
-    return () => { dead = true; if (pixi.current) { pixi.current.destroy(true); pixi.current = null; } fig.current = null; };
+    return () => { dead = true; if (pixi.current) { pixi.current.destroy({ removeView: true }); pixi.current = null; } fig.current = null; };
   }, []);
   useEffect(() => {
     let live = true;
