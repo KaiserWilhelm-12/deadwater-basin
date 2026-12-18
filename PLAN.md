@@ -58,3 +58,6 @@ Procedural rig (src/anim): poses are 3D joints projected to 2:1 iso, so all 8 di
 - **Searchable furniture:** fridges, dressers, lockers, shelves, desks hold loot (container with `f`), marked by a small diamond.
 - **Zombies break windows:** an infected that is pressed against a window (or walled in) hits it for 3 s, then it becomes an opening with a loud noise (`smash` event, window-smash sound). **Safehouse claim:** inside a building with a barricaded door and no infected, the context button reads CLAIM; resting there heals (`TUNING.safehouseRegen`). Tests in `tests/combat.test.ts`.
 - **Not done:** real stairs/second floor (tall houses are exterior-only; a real second storey needs its own floor layer in rendering, collision and AI), NPC trading.
+
+## Backend (2026-12-18)
+Stand-alone API in `server/` (see `server/README.md`): player accounts, three cloud save slots with conflict checks, and a leaderboard of finished runs. TypeScript, Fastify, PostgreSQL, tested against a real database in GitHub Actions; `render.yaml` describes the Render deploy, not yet connected. The game itself does not call the API yet.

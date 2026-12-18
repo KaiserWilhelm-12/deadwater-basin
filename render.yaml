@@ -1,0 +1,28 @@
+# Render Blueprint for the backend. Nothing happens until it is connected in Render's dashboard.
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: deadwater-api
+    runtime: node
+    plan: free
+    rootDir: server
+    # --include=dev because NODE_ENV=production would otherwise skip TypeScript, which the build needs.
+    buildCommand: npm ci --include=dev && npm run build
+    # The free plan has no pre-deploy step, so migrations run just before the server starts.
+    startCommand: npm run migrate && npm start
+    healthCheckPath: /health
+    # Deploy a push only after its GitHub checks (the server workflow) pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false # Supabase connection string, entered in the dashboard
+      - key: DATABASE_SSL
+        value: require
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false # where the game is served from, e.g. https://example.github.io

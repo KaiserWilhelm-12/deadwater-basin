@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig, Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { createHash } from 'node:crypto';
@@ -29,4 +30,5 @@ self.addEventListener('fetch', (e) => {
   };
 }
 
-export default defineConfig({ base: './', plugins: [react(), offlineCache()], server: { host: true, port: 5180 } });
+// The game's tests live in tests/; the backend in server/ has its own tests, run from that folder.
+export default defineConfig({ base: './', plugins: [react(), offlineCache()], server: { host: true, port: 5180 }, test: { include: ['tests/**/*.test.ts'] } });
